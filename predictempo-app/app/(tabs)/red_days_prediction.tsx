@@ -1,210 +1,442 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, Image, Pressable, useColorScheme } from 'react-native';
-import { areRedDays } from '../../services/onnxPrediction';
-import { TempoColor, retrieveTodayColor, retrieveTomorrowColor } from '../../services/redDaysRetriever';
+import { Ionicons } from '@expo/vector-icons';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+    ActivityIndicator,
+    Image,
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    Text,
+    View,
+    useColorScheme,
+} from 'react-native';
+import { getDayOfWeek } from '../../services/frenchCalendar';
+import { RiskLevel, predictRedDays } from '../../services/onnxPrediction';
+import { TempoColor } from '../../services/redDaysRetriever';
 
-type DayData = {
+type DisplayedDay = {
     name: string;
     isToday: boolean;
-    date: Date;
+    isConfirmed: boolean; // official RTE color OR fixed by a deterministic Layer 0 rule
+    color: TempoColor;
+    riskLevel: RiskLevel;
+    probabilityRed: number | null;
+    predictedPeakMw: number | null;
+    adjustedThresholdMw: number | null;
+    reasonLabel: string | null;
 };
 
-const RedDaysWidget = () => {
-    const [redDays, setRedDays] = useState<TempoColor[]>([]);
-    const [probabilities, setProbabilities] = useState<number[]>([]); // State to hold probabilities
-    const [pressedIndex, setPressedIndex] = useState<number | null>(null);
-    const colorScheme = useColorScheme(); 
+const WEEKDAYS_FR = [
+    'Lundi',
+    'Mardi',
+    'Mercredi',
+    'Jeudi',
+    'Vendredi',
+    'Samedi',
+    'Dimanche',
+] as const;
 
-    // Get current day and calculate the previous, today, and next five days
-    const daysOfWeek = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
-    const today = new Date();
-    const currentDayIndex = today.getDay();
-    const nDaysToDisplay = 5;
-    const nDaysInWeek = 7;
+function getTodayProbabilityRed(todayColor: TempoColor): number | null {
+    if (todayColor === TempoColor.RED) {
+        return 1.0;
+    }
+    if (todayColor === TempoColor.BLUE || todayColor === TempoColor.WHITE) {
+        return 0.0;
+    }
+    return null;
+}
 
-    // Generate an array of days for display
-    const getDays = () => {
-        let days = [];
-        for (let i = 0; i < nDaysToDisplay; i++) {
-            let index = (currentDayIndex + i + nDaysInWeek) % nDaysInWeek;
-            let name = daysOfWeek[index];
-            const isToday = i === 0;
-            if (isToday) {
-                name = "Aujourd'hui";
-            }
-            const dayData = { name: name, isToday: isToday, date: new Date(today.getFullYear(), today.getMonth(), today.getDate() + i) } as DayData;
-            days.push(dayData);
-        }
-        return days;
-    };
+function formatGwFr(mw: number): string {
+    return `${(mw / 1000).toFixed(1).replace('.', ',')} GW`;
+}
 
-    const displayedDays = getDays();
+type CardAppearance = {
+    cardStyle: object;
+    textStyle: object;
+    subtextStyle: object;
+    iconColor: string;
+};
 
-    useEffect(() => {
-        const checkRedDays = async () => {
-            const nextDaysAreRedPreds = await areRedDays(nDaysToDisplay - 1);
-
-            // today
-            const todayColor: TempoColor = await retrieveTodayColor();
-            let nextDaysColors = [todayColor];
-            let nextProbabilities = [1.0]; // today is always certain
-
-            // next days
-            for (let i = 0; i < nextDaysAreRedPreds.length; i++) {
-                const nextDayColor: TempoColor = nextDaysAreRedPreds[i].label ? TempoColor.RED : TempoColor.BLUE_OR_WHITE;
-                nextDaysColors.push(nextDayColor);
-                nextProbabilities.push(nextDaysAreRedPreds[i].probability);
-            }
-            
-            // tomorrow case: if tomorrow is known, override the first prediction
-            const tomorrowColor: TempoColor = await retrieveTomorrowColor();
-            if (tomorrowColor !== TempoColor.UNKNOWN) {
-                nextDaysColors[1] = tomorrowColor;
-                nextProbabilities[1] = 1.0;
-            }
-            setRedDays(nextDaysColors);
-            setProbabilities(nextProbabilities); 
-        };
-
-        checkRedDays();
-    }, []); // Note: Empty dependency array prevents unnecessary re-runs
-
-    const getDaySquareStyle = (color: TempoColor, isToday: boolean) => {
-        let style;
-        switch (color) {
+function getCardAppearance(day: DisplayedDay): CardAppearance {
+    if (day.riskLevel === 'official') {
+        switch (day.color) {
             case TempoColor.RED:
-                style = styles.redDaySquare;
-                break;
+                return {
+                    cardStyle: styles.highRiskSquare,
+                    textStyle: styles.textLight,
+                    subtextStyle: styles.subtextLight,
+                    iconColor: '#FFFFFF',
+                };
             case TempoColor.BLUE:
-                style = styles.blueDaySquare;
-                break;
-            case TempoColor.WHITE:
-                style = styles.whiteDaySquare;
-                break;
+                return {
+                    cardStyle: styles.blueDaySquare,
+                    textStyle: styles.textOfficialDark,
+                    subtextStyle: styles.subtextDark,
+                    iconColor: '#0f172a',
+                };
             default:
-                style = styles.greenDaySquare; // Default to green for BLUE_OR_WHITE
+                return {
+                    cardStyle: styles.officialWhiteSquare,
+                    textStyle: styles.textOfficialDark,
+                    subtextStyle: styles.subtextDark,
+                    iconColor: '#2563eb',
+                };
         }
-        return [styles.daySquareBase, style, isToday];
-    };
-
-    const iconPath = require('../../assets/images/predictempo_icon_black.png'); // Path to your icon
-    const separatorStyle = colorScheme === 'dark' ? styles.separatorLineDark : styles.separatorLineLight;
-    if (probabilities.length === 0 || probabilities.length !== redDays.length) {
-        return null; 
     }
 
+    switch (day.riskLevel) {
+        case 'high':
+            return {
+                cardStyle: styles.highRiskSquare,
+                textStyle: styles.textLight,
+                subtextStyle: styles.subtextLight,
+                iconColor: '#FFFFFF',
+            };
+        case 'moderate':
+            return {
+                cardStyle: styles.moderateRiskSquare,
+                textStyle: styles.textModerate,
+                subtextStyle: styles.subtextModerate,
+                iconColor: '#7f1d1d',
+            };
+        default:
+            return {
+                cardStyle: styles.lowRiskSquare,
+                textStyle: styles.textLowRisk,
+                subtextStyle: styles.subtextLowRisk,
+                iconColor: '#14532d',
+            };
+    }
+}
+
+const RedDaysWidget = () => {
+    const [days, setDays] = useState<DisplayedDay[]>([]);
+    const [loading, setLoading] = useState<boolean>(true);
+    const [errorMessage, setErrorMessage] = useState<string | null>(null);
+    const [expandedIndex, setExpandedIndex] = useState<number | null>(null);
+    const colorScheme = useColorScheme();
+
+    const loadPredictions = useCallback(async () => {
+        setLoading(true);
+        setErrorMessage(null);
+        setExpandedIndex(null);
+        try {
+            const bundle = await predictRedDays();
+            const isTodayKnown = bundle.todayColor !== TempoColor.UNKNOWN;
+            const todayEntry: DisplayedDay = {
+                name: "Aujourd'hui",
+                isToday: true,
+                isConfirmed: isTodayKnown,
+                color: bundle.todayColor,
+                riskLevel: 'official',
+                probabilityRed: getTodayProbabilityRed(bundle.todayColor),
+                predictedPeakMw: null,
+                adjustedThresholdMw: null,
+                reasonLabel: isTodayKnown ? 'Couleur officielle RTE' : 'Couleur du jour indisponible',
+            };
+
+            const forecastEntries: DisplayedDay[] = bundle.predictions.map((pred) => ({
+                name: WEEKDAYS_FR[getDayOfWeek(pred.date)],
+                isToday: false,
+                isConfirmed: pred.isOfficial || pred.isDeterministicLayer0,
+                color: pred.color,
+                riskLevel: pred.riskLevel,
+                probabilityRed: pred.probabilityRed,
+                predictedPeakMw:
+                    pred.isOfficial || pred.isDeterministicLayer0 ? null : pred.predictedPeakMw,
+                adjustedThresholdMw:
+                    pred.isOfficial || pred.isDeterministicLayer0 ? null : pred.adjustedThresholdMw,
+                reasonLabel: pred.reasonLabel,
+            }));
+
+            setDays([todayEntry, ...forecastEntries]);
+        } catch (error) {
+            const message =
+                error instanceof Error
+                    ? error.message
+                    : 'Impossible de charger les prévisions Tempo.';
+            setErrorMessage(message);
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        loadPredictions();
+    }, [loadPredictions]);
+
+    const iconPath = require('../../assets/images/predictempo_icon_black.png');
+    const separatorStyle =
+        colorScheme === 'dark' ? styles.separatorLineDark : styles.separatorLineLight;
+
     return (
-        <View style={styles.container}>
+        <ScrollView
+            style={styles.scrollView}
+            contentContainerStyle={styles.container}
+            bounces={false}
+        >
             <Text style={styles.header}>Les Jours Rouges</Text>
             <Image source={iconPath} style={styles.topIcon} />
-            <View style={styles.daysContainer}>
-                {displayedDays.map((day, index) => (
-                    <View key={index} style={styles.dayWrapper}>
-                        <Pressable 
-                            onPressIn={() => setPressedIndex(index)} 
-                            onPressOut={() => setPressedIndex(null)}
-                            style={({ pressed }) => [
-                                getDaySquareStyle(redDays[index], day.isToday),
-                                pressed && { opacity: 0.8 } // Subtle visual feedback
-                            ]}
-                        >
-                            {pressedIndex === index ? (
-                                <Text style={styles.dayText}>
-                                    {day.name}: {(probabilities[index] * 100).toFixed(1)}%
-                                </Text>
-                            ) : (
-                                <Text style={styles.dayText}>{day.name}</Text>
-                            )}
-                        </Pressable>
-                        
-                        {index < displayedDays.length - 1 && (
-                            <View style={[styles.separatorLineBase, separatorStyle]} />
-                        )}
-                    </View>
-                ))}
-            </View>
+
+            {loading ? (
+                <View style={styles.statusContainer}>
+                    <ActivityIndicator size="large" color="#333" testID="loading-indicator" />
+                    <Text style={styles.statusText}>Calcul des prévisions V2...</Text>
+                </View>
+            ) : errorMessage ? (
+                <View style={styles.statusContainer}>
+                    <Text style={styles.errorText} testID="error-message">
+                        {errorMessage}
+                    </Text>
+                    <Pressable style={styles.retryButton} onPress={loadPredictions}>
+                        <Text style={styles.retryButtonText}>Réessayer</Text>
+                    </Pressable>
+                </View>
+            ) : (
+                <View style={styles.daysContainer}>
+                    {days.map((day, index) => {
+                        const isExpanded = expandedIndex === index;
+                        const { cardStyle, textStyle, subtextStyle, iconColor } =
+                            getCardAppearance(day);
+
+                        const probPercent =
+                            day.probabilityRed === null
+                                ? '--'
+                                : `${(day.probabilityRed * 100).toFixed(1)}%`;
+
+                        let detailLine: string | null = null;
+                        if (isExpanded) {
+                            if (day.reasonLabel) {
+                                detailLine = day.reasonLabel;
+                            } else if (day.predictedPeakMw !== null) {
+                                detailLine =
+                                    day.adjustedThresholdMw !== null
+                                        ? `Pic prévu : ${formatGwFr(day.predictedPeakMw)} · Seuil ~${formatGwFr(day.adjustedThresholdMw)}`
+                                        : `Pic prévu : ${formatGwFr(day.predictedPeakMw)}`;
+                            }
+                        }
+
+                        return (
+                            <View key={`${day.name}-${index}`} style={styles.dayWrapper}>
+                                <Pressable
+                                    testID={`day-card-${index}`}
+                                    accessibilityRole="button"
+                                    accessibilityState={{ expanded: isExpanded }}
+                                    onPress={() =>
+                                        setExpandedIndex((prev) => (prev === index ? null : index))
+                                    }
+                                    style={({ pressed }) => [
+                                        styles.daySquareBase,
+                                        cardStyle,
+                                        pressed && styles.daySquarePressed,
+                                    ]}
+                                >
+                                    <View style={styles.cardHeaderRow}>
+                                        <Text style={[styles.dayText, textStyle]}>
+                                            {isExpanded
+                                                ? `${day.name} · ${probPercent}`
+                                                : day.name}
+                                        </Text>
+                                        {day.isConfirmed && (
+                                            <Ionicons
+                                                name="checkmark-circle"
+                                                size={18}
+                                                color={iconColor}
+                                                style={styles.officialIcon}
+                                                testID={`official-icon-${index}`}
+                                                accessibilityLabel={day.reasonLabel ?? 'Résultat certain'}
+                                            />
+                                        )}
+                                    </View>
+
+                                    {isExpanded && detailLine && (
+                                        <Text
+                                            testID={`day-detail-${index}`}
+                                            style={[styles.detailText, subtextStyle]}
+                                        >
+                                            {detailLine}
+                                        </Text>
+                                    )}
+                                </Pressable>
+
+                                {index < days.length - 1 && (
+                                    <View style={[styles.separatorLineBase, separatorStyle]} />
+                                )}
+                            </View>
+                        );
+                    })}
+                </View>
+            )}
+
             <Image source={iconPath} style={styles.bottomIcon} />
-        </View>
+        </ScrollView>
     );
 };
 
 const styles = StyleSheet.create({
-    container: {
+    scrollView: {
         flex: 1,
+        backgroundColor: '#f2f2f2',
+    },
+    container: {
+        flexGrow: 1,
         justifyContent: 'center',
         alignItems: 'center',
         backgroundColor: '#f2f2f2',
-        padding: 20,
+        paddingVertical: 20,
+        paddingHorizontal: 16,
     },
     header: {
-        fontSize: 24,
+        fontSize: 22,
         fontWeight: 'bold',
-        marginBottom: 20,
+        marginBottom: 12,
         color: '#333',
     },
     daysContainer: {
         flexDirection: 'column',
         alignItems: 'center',
-        gap: 10,
+        width: '100%',
     },
     dayWrapper: {
         alignItems: 'center',
+        width: '100%',
     },
     daySquareBase: {
-        paddingVertical: 15,
-        paddingHorizontal: 50,
+        paddingVertical: 10,
+        paddingHorizontal: 16,
         alignItems: 'center',
         justifyContent: 'center',
-        marginBottom: 10,
-        height: 60,
-        width: 280,
-        borderRadius: 10, // Make corners rounded
+        marginBottom: 4,
+        minHeight: 54,
+        width: 296,
+        maxWidth: '92%',
+        borderRadius: 10,
         shadowColor: 'black',
         shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.1,
+        shadowOpacity: 0.08,
         shadowRadius: 4,
-        elevation: 3,
+        elevation: 2,
     },
-    greenDaySquare: {
-        backgroundColor: '#8fe75f',
+    daySquarePressed: {
+        opacity: 0.85,
+    },
+    cardHeaderRow: {
+        width: '100%',
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingHorizontal: 24,
+    },
+    officialIcon: {
+        position: 'absolute',
+        right: 0,
+    },
+    officialWhiteSquare: {
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1,
+        borderColor: '#d8dde6',
+    },
+    lowRiskSquare: {
+        backgroundColor: '#c8f2c2',
+        borderWidth: 1,
+        borderColor: '#86d97e',
+    },
+    moderateRiskSquare: {
+        backgroundColor: '#fde2e4',
+        borderWidth: 1,
+        borderColor: '#f08c8c',
+    },
+    highRiskSquare: {
+        backgroundColor: '#e53935',
     },
     blueDaySquare: {
         backgroundColor: '#44d3ca',
     },
-    whiteDaySquare: {
-        backgroundColor: '#FFFFFF',
-    },
-    redDaySquare: {
-        backgroundColor: '#f42516',
-    },
     separatorLineBase: {
         width: 120,
         height: 1.5,
-        marginTop: 10,
-        marginBottom: 10,
+        marginTop: 4,
+        marginBottom: 6,
     },
     separatorLineDark: {
-        backgroundColor: '#888', // Use a visible gray color for dark mode
+        backgroundColor: '#888',
     },
     separatorLineLight: {
-        backgroundColor: 'black', // Keep black for light mode
+        backgroundColor: 'black',
     },
     dayText: {
-        fontSize: 18,
-        color: 'black',
+        fontSize: 17,
         fontWeight: 'bold',
         textAlign: 'center',
     },
+    textOfficialDark: {
+        color: '#0f172a',
+    },
+    textLowRisk: {
+        color: '#14532d',
+    },
+    textModerate: {
+        color: '#7f1d1d',
+    },
+    textLight: {
+        color: '#FFFFFF',
+    },
+    detailText: {
+        marginTop: 4,
+        fontSize: 12,
+        fontWeight: '600',
+        textAlign: 'center',
+    },
+    subtextDark: {
+        color: '#4b5563',
+    },
+    subtextLowRisk: {
+        color: '#166534',
+    },
+    subtextModerate: {
+        color: '#991b1b',
+    },
+    subtextLight: {
+        color: '#fee2e2',
+    },
     topIcon: {
-        width: 150,
-        height: 50,
-        marginBottom: 30,
+        width: 130,
+        height: 42,
+        marginBottom: 16,
     },
     bottomIcon: {
-        width: 150,
-        height: 50,
-        marginTop: 30,
-        transform: [{ rotate: '180deg' }], // Flip the bottom icon
+        width: 130,
+        height: 42,
+        marginTop: 16,
+        transform: [{ rotate: '180deg' }],
+    },
+    statusContainer: {
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingVertical: 32,
+        paddingHorizontal: 16,
+    },
+    statusText: {
+        marginTop: 12,
+        fontSize: 15,
+        color: '#444',
+    },
+    errorText: {
+        fontSize: 15,
+        color: '#b00020',
+        textAlign: 'center',
+        marginBottom: 14,
+    },
+    retryButton: {
+        backgroundColor: '#333',
+        paddingHorizontal: 20,
+        paddingVertical: 10,
+        borderRadius: 8,
+    },
+    retryButtonText: {
+        color: '#fff',
+        fontWeight: 'bold',
+        fontSize: 15,
     },
 });
 
