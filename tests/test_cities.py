@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import copy
 import json
-import re
 
 import pytest
 
@@ -23,19 +22,10 @@ def test_cities_registry_valid_and_has_11_cities() -> None:
 
 
 def test_cities_coordinates_match_mobile_app_for_shared_cities() -> None:
-    app_file = PROJECT_ROOT / "predictempo-app" / "services" / "weatherForecastRetriever.tsx"
-    text = app_file.read_text(encoding="utf-8")
-    matches = re.findall(r'"([A-Z]+)":\s*new Coordinate\(([^,]+),\s*([^)]+)\)', text)
-    app_coords = {city: (float(lat), float(lon)) for city, lat, lon in matches}
-
-    cities = {c.id: c for c in load_cities()}
-    for city_id, spec in cities.items():
-        if city_id == "REIMS":
-            # REIMS was missing from V1 mobile app and is added in V2
-            assert (spec.latitude, spec.longitude) == (49.258329, 4.031696)
-        else:
-            assert city_id in app_coords
-            assert (spec.latitude, spec.longitude) == pytest.approx(app_coords[city_id])
+    app_cities_path = PROJECT_ROOT / "predictempo-app" / "assets" / "config" / "cities.json"
+    ref_payload = json.loads(DEFAULT_CITIES_PATH.read_text(encoding="utf-8"))
+    app_payload = json.loads(app_cities_path.read_text(encoding="utf-8"))
+    assert app_payload == ref_payload
 
 
 def test_validate_cities_rejects_out_of_bounds_or_bad_weights() -> None:
