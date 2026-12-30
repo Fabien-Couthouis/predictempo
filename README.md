@@ -9,6 +9,16 @@ PredicTempo predicts red days up to 5 days ahead using weather forecasts. I coll
 
 This project covers end-to-end machine learning: data collection, feature engineering, modeling, and mobile deployment: a practical tool to help schedule energy use and save on electricity bills.
 
+## How It Works
+
+PredicTempo aligns with the November 2026 RTE *Période de Pointe* rule using a 3-layer hybrid engine running locally on-device:
+
+1. **Physical load model (ONNX)**: a `LightGBM` regressor predicts the daily peak residual load in MW (`J+1..J+5`) from hourly Open-Meteo forecasts (temperature, 100 m wind, thermal inertia), calendar features, and installed wind capacity.
+2. **Deterministic RTE rules (Layer 0)**: applies official `J+1` colors, calendar exclusions (weekends, public holidays, Dec 24/31), annual/monthly red-day limits, the 5-consecutive-day cap, and end-of-month forced clearing.
+3. **AR(1) Monte Carlo simulation (Layer 2)**: runs 1,000 correlated 5-day trajectories with calibrated horizon uncertainty $\sigma(1..5)$ and day-to-day correlation $\rho$, propagating the simulated red-day stock day by day to output `P(Red Day)`.
+
+See [docs/modeling_and_probabilities.md](docs/modeling_and_probabilities.md) for the full technical breakdown (features, $\sigma(h)$ / $\rho$ calibration, AR(1) equations, and Monte Carlo engine).
+
 ## Installation
 
 ### Python Setup
@@ -49,7 +59,7 @@ source .venv/bin/activate
 
 Python code (notebooks) can be found in the [notebooks folder](notebooks).
 
-### V2 Data Pipeline
+### Data Pipeline
 
 The V2 data pipeline replaces legacy Météo-France scraping with reproducible CLI modules using ODRÉ eCO2mix, Open-Meteo Historical Weather (`temperature_2m` and `wind_speed_100m`), `data.education.gouv.fr`, `api-couleur-tempo.fr`, and RTE 2026–2027 *Période de Pointe* / Tempo rules:
 
