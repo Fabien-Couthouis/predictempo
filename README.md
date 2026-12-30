@@ -49,6 +49,18 @@ source .venv/bin/activate
 
 Python code (notebooks) can be found in the [notebooks folder](notebooks).
 
+### V2 Data Pipeline
+
+The V2 data pipeline replaces legacy Météo-France scraping with reproducible CLI modules using ODRÉ eCO2mix, Open-Meteo Historical Weather (`temperature_2m` and `wind_speed_100m`), `data.education.gouv.fr`, `api-couleur-tempo.fr`, and RTE 2026–2027 *Période de Pointe* / Tempo rules:
+
+```bash
+uv sync
+uv run predictempo-build-dataset
+uv run pytest -v
+```
+
+See [docs/data_pipeline_v2.md](docs/data_pipeline_v2.md) for all individual CLI commands, reference files, and caching details.
+
 ### React Native Setup
 
 Follow the [officiel setup instructions](https://reactnative.dev/docs/set-up-your-environment) from ReactNative. 

@@ -176,3 +176,6 @@ data/SQR_*
 data/Liste_SQR_TX_metro.csv
 data/Liste_SQR_TN_metro.csv
 data/*.zip
+
+# V2 raw downloaded API caches (regenerated automatically by predictempo-build-dataset)
+data/raw/

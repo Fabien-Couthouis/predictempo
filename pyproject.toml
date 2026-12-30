@@ -1,7 +1,11 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
 [project]
 name = "predictempo"
-version = "0.1.0"
-description = "Add your description here"
+version = "0.2.0"
+description = "PredicTempo V2 data pipeline, RTE 2026-2027 thresholds, peak residual load modeling, and backtesting"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -14,6 +18,7 @@ dependencies = [
     "onnxmltools>=1.14.0",
     "onnxruntime>=1.23.2",
     "onnxslim>=0.1.82",
+    "openpyxl>=3.1.5",
     "pandas>=2.3.3",
     "pip>=25.3",
     "plotly>=6.5.0",
@@ -24,3 +29,24 @@ dependencies = [
     "skl2onnx>=1.19.1",
     "tqdm>=4.67.1",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.0",
+]
+
+[project.scripts]
+predictempo-download-holidays = "predictempo.data.calendar_fr:main"
+predictempo-download-tempo = "predictempo.data.tempo_history:main"
+predictempo-download-rte = "predictempo.data.download_rte_thresholds:main"
+predictempo-build-thresholds = "predictempo.data.thresholds:main"
+predictempo-download-odre = "predictempo.data.odre:main"
+predictempo-download-openmeteo = "predictempo.data.openmeteo:main"
+predictempo-build-dataset = "predictempo.data.build_dataset:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/predictempo"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
