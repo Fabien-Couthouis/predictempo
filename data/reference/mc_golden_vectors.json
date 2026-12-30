@@ -1,0 +1,576 @@
+{
+  "version": "2.0",
+  "prng": "mulberry32",
+  "normal_transform": "box_muller_cos",
+  "default_n_trajectories": 1000,
+  "tolerance": 1e-06,
+  "prng_sanity_check": {
+    "seed": 42,
+    "first_5_uniforms": [
+      0.6011037519201636,
+      0.44829055899754167,
+      0.8524657934904099,
+      0.6697340414393693,
+      0.17481389874592423
+    ],
+    "first_5_normals": [
+      -0.956162229384149,
+      -0.2730261048826104,
+      -1.8416271847835968,
+      -1.1408820709540242,
+      -0.5294337937164153
+    ]
+  },
+  "cases": [
+    {
+      "id": "normal_cold_wave_jan",
+      "description": "Mid-January cold wave with balanced stock (10/22)",
+      "input": {
+        "reference_date": "2027-01-10",
+        "season_stock": 10,
+        "consecutive_red_days": 0,
+        "known_tomorrow_color": "UNKNOWN",
+        "predicted_peaks_mw": [
+          66000.0,
+          69500.0,
+          71000.0,
+          68000.0,
+          64000.0
+        ],
+        "sigma_by_horizon": [
+          2552.81,
+          2745.26,
+          3105.63,
+          3519.08,
+          4089.3
+        ],
+        "ar1_rho": 0.6563,
+        "n_trajectories": 1000,
+        "seed": 101
+      },
+      "expected": {
+        "dates": [
+          "2027-01-11",
+          "2027-01-12",
+          "2027-01-13",
+          "2027-01-14",
+          "2027-01-15"
+        ],
+        "probabilities": [
+          0.006,
+          0.392,
+          0.593,
+          0.181,
+          0.061
+        ],
+        "adjusted_thresholds_mw": [
+          72363.24,
+          70460.3,
+          68840.1,
+          67263.18,
+          65350.66
+        ]
+      }
+    },
+    {
+      "id": "calendar_exclusions_dec24_dec25_weekend",
+      "description": "Dec 24 (excluded), Dec 25 (Christmas), Dec 26-27 (weekend), Dec 28 (eligible)",
+      "input": {
+        "reference_date": "2026-12-23",
+        "season_stock": 2,
+        "consecutive_red_days": 0,
+        "known_tomorrow_color": "UNKNOWN",
+        "predicted_peaks_mw": [
+          95000.0,
+          95000.0,
+          95000.0,
+          95000.0,
+          72000.0
+        ],
+        "sigma_by_horizon": [
+          2552.81,
+          2745.26,
+          3105.63,
+          3519.08,
+          4089.3
+        ],
+        "ar1_rho": 0.6563,
+        "n_trajectories": 1000,
+        "seed": 102
+      },
+      "expected": {
+        "dates": [
+          "2026-12-24",
+          "2026-12-25",
+          "2026-12-26",
+          "2026-12-27",
+          "2026-12-28"
+        ],
+        "probabilities": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "adjusted_thresholds_mw": [
+          null,
+          null,
+          null,
+          null,
+          779499.22
+        ]
+      }
+    },
+    {
+      "id": "calendar_exclusions_dec31_jan01",
+      "description": "Dec 31 (excluded), Jan 1 (public holiday), Jan 2-3 (weekend), Jan 4 (eligible)",
+      "input": {
+        "reference_date": "2026-12-30",
+        "season_stock": 6,
+        "consecutive_red_days": 1,
+        "known_tomorrow_color": "UNKNOWN",
+        "predicted_peaks_mw": [
+          95000.0,
+          95000.0,
+          95000.0,
+          95000.0,
+          69000.0
+        ],
+        "sigma_by_horizon": [
+          2552.81,
+          2745.26,
+          3105.63,
+          3519.08,
+          4089.3
+        ],
+        "ar1_rho": 0.6563,
+        "n_trajectories": 1000,
+        "seed": 103
+      },
+      "expected": {
+        "dates": [
+          "2026-12-31",
+          "2027-01-01",
+          "2027-01-02",
+          "2027-01-03",
+          "2027-01-04"
+        ],
+        "probabilities": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.655
+        ],
+        "adjusted_thresholds_mw": [
+          null,
+          null,
+          null,
+          null,
+          67054.04
+        ]
+      }
+    },
+    {
+      "id": "streak_cap_5_days",
+      "description": "5 consecutive red days already active -> J+1 blocked (0.0), streak resets for J+2",
+      "input": {
+        "reference_date": "2027-01-10",
+        "season_stock": 10,
+        "consecutive_red_days": 5,
+        "known_tomorrow_color": "UNKNOWN",
+        "predicted_peaks_mw": [
+          90000.0,
+          75000.0,
+          72000.0,
+          68000.0,
+          65000.0
+        ],
+        "sigma_by_horizon": [
+          2552.81,
+          2745.26,
+          3105.63,
+          3519.08,
+          4089.3
+        ],
+        "ar1_rho": 0.6563,
+        "n_trajectories": 1000,
+        "seed": 104
+      },
+      "expected": {
+        "dates": [
+          "2027-01-11",
+          "2027-01-12",
+          "2027-01-13",
+          "2027-01-14",
+          "2027-01-15"
+        ],
+        "probabilities": [
+          0.0,
+          0.952,
+          0.457,
+          0.086,
+          0.052
+        ],
+        "adjusted_thresholds_mw": [
+          72363.24,
+          70460.3,
+          68840.1,
+          67263.18,
+          65350.66
+        ]
+      }
+    },
+    {
+      "id": "forced_eom_clearing_dec",
+      "description": "Dec 28 ref with stock=4 (min Dec=6) -> Dec 29 & Dec 30 forced 1.0 even at 40 GW",
+      "input": {
+        "reference_date": "2026-12-28",
+        "season_stock": 4,
+        "consecutive_red_days": 0,
+        "known_tomorrow_color": "UNKNOWN",
+        "predicted_peaks_mw": [
+          40000.0,
+          40000.0,
+          95000.0,
+          95000.0,
+          95000.0
+        ],
+        "sigma_by_horizon": [
+          2552.81,
+          2745.26,
+          3105.63,
+          3519.08,
+          4089.3
+        ],
+        "ar1_rho": 0.6563,
+        "n_trajectories": 1000,
+        "seed": 105
+      },
+      "expected": {
+        "dates": [
+          "2026-12-29",
+          "2026-12-30",
+          "2026-12-31",
+          "2027-01-01",
+          "2027-01-02"
+        ],
+        "probabilities": [
+          1.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "adjusted_thresholds_mw": [
+          914.25,
+          897999.1,
+          null,
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "id": "forced_eom_clearing_mar_with_easter_monday_2027",
+      "description": "Mar 28 ref with stock=20 (min Mar=22): Mar 29 Easter Mon=0.0, Mar 30-31 forced 1.0",
+      "input": {
+        "reference_date": "2027-03-28",
+        "season_stock": 20,
+        "consecutive_red_days": 0,
+        "known_tomorrow_color": "UNKNOWN",
+        "predicted_peaks_mw": [
+          95000.0,
+          38000.0,
+          38000.0,
+          95000.0,
+          95000.0
+        ],
+        "sigma_by_horizon": [
+          2552.81,
+          2745.26,
+          3105.63,
+          3519.08,
+          4089.3
+        ],
+        "ar1_rho": 0.6563,
+        "n_trajectories": 1000,
+        "seed": 106
+      },
+      "expected": {
+        "dates": [
+          "2027-03-29",
+          "2027-03-30",
+          "2027-03-31",
+          "2027-04-01",
+          "2027-04-02"
+        ],
+        "probabilities": [
+          0.0,
+          1.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "adjusted_thresholds_mw": [
+          null,
+          901.03,
+          897999.1,
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "id": "stock_cannibalization_nov_ceiling",
+      "description": "Only 1 red day remaining in Nov tunnel (stock=2, max=3) across 5 high-load days",
+      "input": {
+        "reference_date": "2026-11-22",
+        "season_stock": 2,
+        "consecutive_red_days": 0,
+        "known_tomorrow_color": "UNKNOWN",
+        "predicted_peaks_mw": [
+          70000.0,
+          72000.0,
+          71000.0,
+          70500.0,
+          69000.0
+        ],
+        "sigma_by_horizon": [
+          2552.81,
+          2745.26,
+          3105.63,
+          3519.08,
+          4089.3
+        ],
+        "ar1_rho": 0.6563,
+        "n_trajectories": 1000,
+        "seed": 107
+      },
+      "expected": {
+        "dates": [
+          "2026-11-23",
+          "2026-11-24",
+          "2026-11-25",
+          "2026-11-26",
+          "2026-11-27"
+        ],
+        "probabilities": [
+          0.019,
+          0.149,
+          0.061,
+          0.099,
+          0.041
+        ],
+        "adjusted_thresholds_mw": [
+          74980.34,
+          74670.23,
+          74402.55,
+          73954.24,
+          73477.54
+        ]
+      }
+    },
+    {
+      "id": "stock_cannibalization_annual_last_day",
+      "description": "Only 1 annual red day remaining (stock=21/22) in Feb across 5 high-load days",
+      "input": {
+        "reference_date": "2027-02-07",
+        "season_stock": 21,
+        "consecutive_red_days": 0,
+        "known_tomorrow_color": "UNKNOWN",
+        "predicted_peaks_mw": [
+          72000.0,
+          74000.0,
+          73000.0,
+          71000.0,
+          70000.0
+        ],
+        "sigma_by_horizon": [
+          2552.81,
+          2745.26,
+          3105.63,
+          3519.08,
+          4089.3
+        ],
+        "ar1_rho": 0.6563,
+        "n_trajectories": 1000,
+        "seed": 108
+      },
+      "expected": {
+        "dates": [
+          "2027-02-08",
+          "2027-02-09",
+          "2027-02-10",
+          "2027-02-11",
+          "2027-02-12"
+        ],
+        "probabilities": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.001
+        ],
+        "adjusted_thresholds_mw": [
+          91177.09,
+          89166.1,
+          87069.52,
+          85227.72,
+          83539.25
+        ]
+      }
+    },
+    {
+      "id": "official_known_tomorrow_red",
+      "description": "Official J+1=RED published at 11h -> P[0]=1.0, consumes 1 stock for J+2..J+5",
+      "input": {
+        "reference_date": "2027-01-17",
+        "season_stock": 14,
+        "consecutive_red_days": 2,
+        "known_tomorrow_color": "RED",
+        "predicted_peaks_mw": [
+          55000.0,
+          71000.0,
+          72000.0,
+          73000.0,
+          70000.0
+        ],
+        "sigma_by_horizon": [
+          2552.81,
+          2745.26,
+          3105.63,
+          3519.08,
+          4089.3
+        ],
+        "ar1_rho": 0.6563,
+        "n_trajectories": 1000,
+        "seed": 109
+      },
+      "expected": {
+        "dates": [
+          "2027-01-18",
+          "2027-01-19",
+          "2027-01-20",
+          "2027-01-21",
+          "2027-01-22"
+        ],
+        "probabilities": [
+          1.0,
+          0.0,
+          0.002,
+          0.081,
+          0.06
+        ],
+        "adjusted_thresholds_mw": [
+          80385.53,
+          77571.32,
+          75013.04,
+          72708.78,
+          70769.0
+        ]
+      }
+    },
+    {
+      "id": "official_known_tomorrow_blue",
+      "description": "Official J+1=BLUE published at 11h -> P[0]=0.0 and resets streak to 0",
+      "input": {
+        "reference_date": "2027-01-17",
+        "season_stock": 14,
+        "consecutive_red_days": 4,
+        "known_tomorrow_color": "BLUE",
+        "predicted_peaks_mw": [
+          85000.0,
+          71000.0,
+          72000.0,
+          73000.0,
+          70000.0
+        ],
+        "sigma_by_horizon": [
+          2552.81,
+          2745.26,
+          3105.63,
+          3519.08,
+          4089.3
+        ],
+        "ar1_rho": 0.6563,
+        "n_trajectories": 1000,
+        "seed": 110
+      },
+      "expected": {
+        "dates": [
+          "2027-01-18",
+          "2027-01-19",
+          "2027-01-20",
+          "2027-01-21",
+          "2027-01-22"
+        ],
+        "probabilities": [
+          0.0,
+          0.01,
+          0.152,
+          0.425,
+          0.159
+        ],
+        "adjusted_thresholds_mw": [
+          80385.53,
+          77571.32,
+          75013.04,
+          72708.78,
+          70769.0
+        ]
+      }
+    },
+    {
+      "id": "quota_exhausted_22",
+      "description": "Annual quota exhausted (stock=22) -> all horizons 0.0",
+      "input": {
+        "reference_date": "2027-02-14",
+        "season_stock": 22,
+        "consecutive_red_days": 0,
+        "known_tomorrow_color": "UNKNOWN",
+        "predicted_peaks_mw": [
+          90000.0,
+          90000.0,
+          90000.0,
+          90000.0,
+          90000.0
+        ],
+        "sigma_by_horizon": [
+          2552.81,
+          2745.26,
+          3105.63,
+          3519.08,
+          4089.3
+        ],
+        "ar1_rho": 0.6563,
+        "n_trajectories": 1000,
+        "seed": 111
+      },
+      "expected": {
+        "dates": [
+          "2027-02-15",
+          "2027-02-16",
+          "2027-02-17",
+          "2027-02-18",
+          "2027-02-19"
+        ],
+        "probabilities": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "adjusted_thresholds_mw": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      }
+    }
+  ]
+}
