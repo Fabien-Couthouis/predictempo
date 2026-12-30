@@ -1,0 +1,97 @@
+name: Release Android APK
+
+# Au merge sur main : tests -> build APK (EAS, profil "preview") -> GitHub Release.
+# Prérequis : secret de repo EXPO_TOKEN (expo.dev -> Account settings -> Access tokens).
+# Une release n'est créée que si la version de app.json n'a pas encore de tag vX.Y.Z :
+# pour publier une nouvelle APK, incrémenter "version" dans predictempo-app/app.json.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "predictempo-app/**"
+      - ".github/workflows/release-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-android
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: predictempo-app
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read app version
+        id: version
+        run: echo "value=$(jq -r .expo.version app.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Check release does not already exist
+        id: check
+        run: |
+          if gh release view "v${{ steps.version.outputs.value }}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release v${{ steps.version.outputs.value }} existe déjà : rien à publier."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.skip == 'false'
+        with:
+          node-version: 20
+          cache: yarn
+          cache-dependency-path: predictempo-app/yarn.lock
+
+      - name: Install dependencies
+        if: steps.check.outputs.skip == 'false'
+        run: yarn install --frozen-lockfile
+
+      - name: Type check
+        if: steps.check.outputs.skip == 'false'
+        run: npx tsc --noEmit
+
+      - name: Lint
+        if: steps.check.outputs.skip == 'false'
+        run: CI=1 yarn lint
+
+      - name: Unit tests (incl. Python golden-vector parity)
+        if: steps.check.outputs.skip == 'false'
+        run: npx jest --ci --watchAll=false
+
+      - uses: expo/expo-github-action@v8
+        if: steps.check.outputs.skip == 'false'
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Build APK on EAS
+        if: steps.check.outputs.skip == 'false'
+        run: eas build --platform android --profile preview --non-interactive --wait --json > build.json
+
+      - name: Download APK
+        if: steps.check.outputs.skip == 'false'
+        run: |
+          URL=$(jq -r '.[0].artifacts.buildUrl' build.json)
+          test -n "$URL" && [ "$URL" != "null" ]
+          curl -fL "$URL" -o "predictempo-${{ steps.version.outputs.value }}.apk"
+
+      - name: Create GitHub Release
+        if: steps.check.outputs.skip == 'false'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.value }}
+          name: PredicTempo v${{ steps.version.outputs.value }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          files: predictempo-app/predictempo-${{ steps.version.outputs.value }}.apk
