@@ -1,0 +1,105 @@
+{
+  "version": "2.0",
+  "timezone": "Europe/Paris",
+  "cities": [
+    {
+      "id": "BORDEAUX",
+      "name": "Bordeaux",
+      "latitude": 44.837789,
+      "longitude": -0.57918,
+      "v1_active": true,
+      "load_weight": 0.08,
+      "wind_weight": 0.05
+    },
+    {
+      "id": "LILLE",
+      "name": "Lille",
+      "latitude": 50.62925,
+      "longitude": 3.057256,
+      "v1_active": true,
+      "load_weight": 0.10,
+      "wind_weight": 0.18
+    },
+    {
+      "id": "LYON",
+      "name": "Lyon",
+      "latitude": 45.75,
+      "longitude": 4.85,
+      "v1_active": true,
+      "load_weight": 0.12,
+      "wind_weight": 0.03
+    },
+    {
+      "id": "MARSEILLE",
+      "name": "Marseille",
+      "latitude": 43.296346,
+      "longitude": 5.369889,
+      "v1_active": true,
+      "load_weight": 0.11,
+      "wind_weight": 0.02
+    },
+    {
+      "id": "NANTES",
+      "name": "Nantes",
+      "latitude": 47.218371,
+      "longitude": -1.553621,
+      "v1_active": true,
+      "load_weight": 0.07,
+      "wind_weight": 0.13
+    },
+    {
+      "id": "PARIS",
+      "name": "Paris",
+      "latitude": 48.856613,
+      "longitude": 2.352222,
+      "v1_active": true,
+      "load_weight": 0.25,
+      "wind_weight": 0.11
+    },
+    {
+      "id": "REIMS",
+      "name": "Reims",
+      "latitude": 49.258329,
+      "longitude": 4.031696,
+      "v1_active": false,
+      "load_weight": 0.04,
+      "wind_weight": 0.20
+    },
+    {
+      "id": "RENNES",
+      "name": "Rennes",
+      "latitude": 48.117266,
+      "longitude": -1.677792,
+      "v1_active": false,
+      "load_weight": 0.05,
+      "wind_weight": 0.15
+    },
+    {
+      "id": "STRASBOURG",
+      "name": "Strasbourg",
+      "latitude": 48.5734053,
+      "longitude": 7.7521113,
+      "v1_active": true,
+      "load_weight": 0.06,
+      "wind_weight": 0.09
+    },
+    {
+      "id": "TOULON",
+      "name": "Toulon",
+      "latitude": 43.124228,
+      "longitude": 5.928,
+      "v1_active": true,
+      "load_weight": 0.03,
+      "wind_weight": 0.01
+    },
+    {
+      "id": "TOULOUSE",
+      "name": "Toulouse",
+      "latitude": 43.604652,
+      "longitude": 1.444209,
+      "v1_active": true,
+      "load_weight": 0.09,
+      "wind_weight": 0.03
+    }
+  ]
+}
