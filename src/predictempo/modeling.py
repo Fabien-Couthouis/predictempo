@@ -32,6 +32,7 @@ from predictempo.features import (
     SinCosTransformer,
     TREND_BASE_YEAR,
     V2_FEATURE_COLUMNS,
+    V2_FULL_FEATURE_COLUMNS,
     build_feature_matrix,
     register_onnx_converters,
 )
@@ -57,7 +58,7 @@ DEFAULT_LGBM_PARAMS: dict[str, Any] = {
     "reg_alpha": 1.0,
     "reg_lambda": 5.0,
     "random_state": 42,
-    "n_jobs": 4,
+    "n_jobs": 1,
     "force_row_wise": True,
     "verbose": -1,
 }
@@ -213,18 +214,77 @@ def run_leave_one_winter_out_cv(
 def select_best_model_config(
     df_elig: pd.DataFrame,
     feature_columns: Sequence[str] = V2_FEATURE_COLUMNS,
+    n_random_candidates: int = 36,
+    seed: int = 42,
 ) -> tuple[dict[str, Any], float, list[dict[str, Any]]]:
-    """Select regularized LGBM hyperparameters via Leave-One-Winter-Out CV."""
+    """Run a light deterministic regularized hyperparameter search via Leave-One-Winter-Out CV."""
     candidates: list[tuple[dict[str, Any], float]] = [
-        ({"objective": "regression", "max_depth": 3, "num_leaves": 8, "n_estimators": 250, "learning_rate": 0.04, "min_child_samples": 15, "reg_alpha": 1.0, "reg_lambda": 5.0}, 1.0),
-        ({"objective": "regression", "max_depth": 4, "num_leaves": 12, "n_estimators": 250, "learning_rate": 0.04, "min_child_samples": 15, "reg_alpha": 1.0, "reg_lambda": 5.0}, 1.0),
-        ({"objective": "regression", "max_depth": 4, "num_leaves": 15, "n_estimators": 300, "learning_rate": 0.04, "min_child_samples": 20, "reg_alpha": 1.0, "reg_lambda": 5.0}, 1.0),
-        ({"objective": "regression", "max_depth": 4, "num_leaves": 12, "n_estimators": 250, "learning_rate": 0.04, "min_child_samples": 15, "reg_alpha": 1.0, "reg_lambda": 5.0}, 1.5),
-        ({"objective": "regression", "max_depth": 4, "num_leaves": 12, "n_estimators": 250, "learning_rate": 0.04, "min_child_samples": 15, "reg_alpha": 1.0, "reg_lambda": 5.0}, 2.0),
-        ({"objective": "regression", "max_depth": 4, "num_leaves": 15, "n_estimators": 300, "learning_rate": 0.04, "min_child_samples": 20, "reg_alpha": 1.0, "reg_lambda": 5.0}, 2.0),
-        ({"objective": "regression", "max_depth": 5, "num_leaves": 15, "n_estimators": 250, "learning_rate": 0.04, "min_child_samples": 20, "reg_alpha": 2.0, "reg_lambda": 10.0}, 1.5),
-        ({"objective": "huber", "alpha": 3000.0, "max_depth": 4, "num_leaves": 12, "n_estimators": 250, "learning_rate": 0.04, "min_child_samples": 15, "reg_alpha": 1.0, "reg_lambda": 5.0}, 1.0),
+        ({"objective": "regression", "max_depth": 3, "num_leaves": 8, "n_estimators": 250, "learning_rate": 0.04, "min_child_samples": 15, "reg_alpha": 1.0, "reg_lambda": 5.0, "colsample_bytree": 0.8}, 1.0),
+        ({"objective": "regression", "max_depth": 4, "num_leaves": 12, "n_estimators": 250, "learning_rate": 0.04, "min_child_samples": 15, "reg_alpha": 1.0, "reg_lambda": 5.0, "colsample_bytree": 0.8}, 1.0),
+        ({"objective": "regression", "max_depth": 4, "num_leaves": 15, "n_estimators": 300, "learning_rate": 0.04, "min_child_samples": 20, "reg_alpha": 1.0, "reg_lambda": 5.0, "colsample_bytree": 0.8}, 2.0),
+        ({"objective": "regression", "max_depth": 3, "num_leaves": 7, "n_estimators": 300, "learning_rate": 0.03, "min_child_samples": 20, "reg_alpha": 1.0, "reg_lambda": 10.0, "colsample_bytree": 0.85}, 1.5),
     ]
+
+    rng = np.random.default_rng(seed)
+    seen_keys: set[tuple[Any, ...]] = set()
+    for ov, w in candidates:
+        seen_keys.add(
+            (
+                ov["max_depth"],
+                ov["num_leaves"],
+                ov["learning_rate"],
+                ov["n_estimators"],
+                ov["min_child_samples"],
+                ov["reg_alpha"],
+                ov["reg_lambda"],
+                ov["colsample_bytree"],
+                w,
+            )
+        )
+
+    depth_choices = [2, 3, 4]
+    leaves_choices = [4, 7, 10, 15]
+    lr_choices = [0.02, 0.03, 0.04, 0.05]
+    n_est_choices = [200, 300, 450]
+    min_child_choices = [15, 25, 35]
+    alpha_choices = [0.5, 1.0, 5.0]
+    lambda_choices = [1.0, 5.0, 15.0, 30.0]
+    colsample_choices = [0.7, 0.85, 1.0]
+    weight_choices = [1.0, 1.5, 2.0]
+
+    attempts = 0
+    while len(candidates) < 4 + n_random_candidates and attempts < 500:
+        attempts += 1
+        md = int(rng.choice(depth_choices))
+        valid_leaves = [lv for lv in leaves_choices if lv <= (2 ** md)]
+        nl = int(rng.choice(valid_leaves))
+        lr = float(rng.choice(lr_choices))
+        ne = int(rng.choice(n_est_choices))
+        mc = int(rng.choice(min_child_choices))
+        ra = float(rng.choice(alpha_choices))
+        rl = float(rng.choice(lambda_choices))
+        cs = float(rng.choice(colsample_choices))
+        tw = float(rng.choice(weight_choices))
+        key = (md, nl, lr, ne, mc, ra, rl, cs, tw)
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        candidates.append(
+            (
+                {
+                    "objective": "regression",
+                    "max_depth": md,
+                    "num_leaves": nl,
+                    "learning_rate": lr,
+                    "n_estimators": ne,
+                    "min_child_samples": mc,
+                    "reg_alpha": ra,
+                    "reg_lambda": rl,
+                    "colsample_bytree": cs,
+                },
+                tw,
+            )
+        )
 
     ranked: list[tuple[float, dict[str, Any], float, dict[str, Any]]] = []
 
@@ -243,8 +303,12 @@ def select_best_model_config(
             "objective": params["objective"],
             "max_depth": params["max_depth"],
             "num_leaves": params["num_leaves"],
+            "learning_rate": params["learning_rate"],
             "n_estimators": params["n_estimators"],
             "min_child_samples": params["min_child_samples"],
+            "reg_alpha": params["reg_alpha"],
+            "reg_lambda": params["reg_lambda"],
+            "colsample_bytree": params["colsample_bytree"],
             "tail_weight": weight,
             "mae_mw": round(m["mae_mw"], 1),
             "rmse_mw": round(m["rmse_mw"], 1),
@@ -267,11 +331,10 @@ def run_feature_ablation_study(
     lgbm_params: dict[str, Any],
     tail_weight: float = 1.0,
 ) -> list[dict[str, Any]]:
-    """Evaluate 10 feature-group ablations under identical LOWO CV & hyperparameters."""
+    """Evaluate feature-group ablations around the 21-feature aggregated V2 baseline."""
     v1_cities = [c.id for c in load_cities() if c.v1_active]
     v1_weather_cols = [f"TN_{cid}" for cid in v1_cities] + [f"TX_{cid}" for cid in v1_cities]
 
-    city_set = set(CITY_WEATHER_COLUMNS)
     inertia_set = {
         "nat_temp_mean_lag1",
         "nat_temp_mean_lag2",
@@ -282,37 +345,21 @@ def run_feature_ablation_study(
         "nat_temp_evening_lag3",
         "nat_temp_evening_3d_lag",
         "nat_cold_wave_delta",
-        *[f"temp_mean_3d_lag_{cid}" for cid in CITY_IDS],
     }
-    wind_set = {
-        "nat_wind_morning",
-        "nat_wind_evening",
-        "nat_wind_mean",
-        *[f"wind_morning_{cid}" for cid in CITY_IDS],
-        *[f"wind_evening_{cid}" for cid in CITY_IDS],
-    }
+    wind_set = {"nat_wind_morning", "nat_wind_evening", "nat_wind_mean"}
     structural_set = {"installed_wind_capacity_mw", "years_since_2017"}
     calendar_set = {"dayofweek", "school_holidays_count", "is_bridge_day"}
-    morning_set = {
-        "nat_temp_morning",
-        "nat_wind_morning",
-        *[f"temp_morning_{cid}" for cid in CITY_IDS],
-        *[f"wind_morning_{cid}" for cid in CITY_IDS],
-    }
-    new_cities_set = {
-        c for c in V2_FEATURE_COLUMNS if c.endswith("_REIMS") or c.endswith("_RENNES")
-    }
+    morning_set = {"nat_temp_morning", "nat_wind_morning"}
 
     ablation_specs: list[tuple[str, list[str], bool]] = [
-        ("Full V2 (all features)", list(V2_FEATURE_COLUMNS), True),
-        ("- Per-city weather (national aggregates only)", [c for c in V2_FEATURE_COLUMNS if c not in city_set], True),
+        ("Aggregated V2 (21 features - active)", list(V2_FEATURE_COLUMNS), True),
+        ("+ Per-city weather (Full 76 features)", list(V2_FULL_FEATURE_COLUMNS), True),
         ("- Thermal inertia J-1..J-3 lags", [c for c in V2_FEATURE_COLUMNS if c not in inertia_set], True),
         ("- Wind speed features", [c for c in V2_FEATURE_COLUMNS if c not in wind_set], True),
         ("- Structural trend & wind capacity", [c for c in V2_FEATURE_COLUMNS if c not in structural_set], True),
         ("- Calendar activity (dow/school/bridge)", [c for c in V2_FEATURE_COLUMNS if c not in calendar_set], True),
         ("- Cyclical day_of_year", [c for c in V2_FEATURE_COLUMNS if c != SIN_COS_COLUMN], False),
         ("- Morning peak slots", [c for c in V2_FEATURE_COLUMNS if c not in morning_set], True),
-        ("- New V2 wind cities (REIMS & RENNES)", [c for c in V2_FEATURE_COLUMNS if c not in new_cities_set], True),
         ("V1-like weather baseline (9-city TN/TX + day_of_year)", [SIN_COS_COLUMN, *v1_weather_cols], True),
     ]
 
@@ -472,7 +519,7 @@ def calibrate_horizon_uncertainty(
                 nat_t_delta += load_weights[cid] * 0.5 * (dt_m + dt_e)
                 nat_w_delta += wind_weights[cid] * 0.5 * (dw_m + dw_e)
 
-            for col in ("nat_temp_morning", "nat_temp_evening", "nat_temp_mean", "nat_cold_wave_delta"):
+            for col in ("nat_temp_morning", "nat_temp_evening", "nat_temp_mean"):
                 if col in Xp.columns:
                     Xp[col] = (Xp[col].to_numpy(dtype=np.float64) + nat_t_delta).astype(np.float32)
 
@@ -485,6 +532,30 @@ def calibrate_horizon_uncertainty(
                     for col in (f"nat_temp_mean_lag{lag_i}", f"nat_temp_evening_lag{lag_i}"):
                         if col in Xp.columns:
                             Xp[col] = (Xp[col].to_numpy(dtype=np.float64) + lag_dt).astype(np.float32)
+
+            if all(c in Xp.columns for c in ("nat_temp_mean_lag1", "nat_temp_mean_lag2", "nat_temp_mean_lag3", "nat_temp_mean_3d_lag")):
+                Xp["nat_temp_mean_3d_lag"] = (
+                    (
+                        Xp["nat_temp_mean_lag1"].to_numpy(dtype=np.float64)
+                        + Xp["nat_temp_mean_lag2"].to_numpy(dtype=np.float64)
+                        + Xp["nat_temp_mean_lag3"].to_numpy(dtype=np.float64)
+                    )
+                    / 3.0
+                ).astype(np.float32)
+            if all(c in Xp.columns for c in ("nat_temp_evening_lag1", "nat_temp_evening_lag2", "nat_temp_evening_lag3", "nat_temp_evening_3d_lag")):
+                Xp["nat_temp_evening_3d_lag"] = (
+                    (
+                        Xp["nat_temp_evening_lag1"].to_numpy(dtype=np.float64)
+                        + Xp["nat_temp_evening_lag2"].to_numpy(dtype=np.float64)
+                        + Xp["nat_temp_evening_lag3"].to_numpy(dtype=np.float64)
+                    )
+                    / 3.0
+                ).astype(np.float32)
+            if all(c in Xp.columns for c in ("nat_temp_evening", "nat_temp_mean_3d_lag", "nat_cold_wave_delta")):
+                Xp["nat_cold_wave_delta"] = (
+                    Xp["nat_temp_evening"].to_numpy(dtype=np.float64)
+                    - Xp["nat_temp_mean_3d_lag"].to_numpy(dtype=np.float64)
+                ).astype(np.float32)
 
             for col in ("nat_wind_morning", "nat_wind_evening", "nat_wind_mean"):
                 if col in Xp.columns:
@@ -713,6 +784,7 @@ def train_and_export_v2(
             "j1_diff_non_red_median_mw": round(effacement.j1_diff_non_red_median_mw, 1),
         },
         "feature_ablation": feature_ablation,
+        "tuning_leaderboard_top5": leaderboard[:5],
         "onnx_parity": parity,
     }
     cfg_out = Path(config_path)
@@ -743,6 +815,9 @@ def main() -> None:
         f"P90 MAE={m['p90_mae_mw']:.1f} MW, P90 RMSE={m['p90_rmse_mw']:.1f} MW"
     )
     print(f"Uncertainty: sigma={u.sigma_mw_by_horizon}, rho={u.ar1_rho}, RTE_h1={u.rte_pct_h1}%, RTE_h2={u.rte_pct_h2}%")
+    print("Top 5 Tuning Leaderboard:")
+    for row in artifacts.leaderboard[:5]:
+        print(" ", row)
 
 
 if __name__ == "__main__":

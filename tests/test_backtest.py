@@ -56,9 +56,8 @@ def test_counterfactual_replay_invariants_across_2017_2026() -> None:
         DEFAULT_DATASET_PATH.exists()
         and DEFAULT_ONNX_PATH.exists()
         and DEFAULT_MODEL_CONFIG_PATH.exists()
-        and DEFAULT_V1_ONNX_PATH.exists()
     ),
-    reason="Dataset or V1/V2 ONNX artifacts missing",
+    reason="Dataset or V2 ONNX artifacts missing",
 )
 def test_oot_2026_2027_v2_vs_v1_backtest_and_metrics() -> None:
     cfg = json.loads(DEFAULT_MODEL_CONFIG_PATH.read_text(encoding="utf-8"))

@@ -70,7 +70,7 @@ def test_build_feature_matrix_excludes_legacy_columns_and_matches_schema() -> No
     X = build_feature_matrix(elig)
     assert len(X) == len(elig)
     assert list(X.columns) == list(V2_FEATURE_COLUMNS)
-    assert len(X.columns) == 76
+    assert len(X.columns) == 21
     assert all(dtype == np.float32 for dtype in X.dtypes)
     assert int(X.isna().sum().sum()) == 0
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 from typing import Any, Sequence
 
@@ -69,6 +70,23 @@ def _compute_causal_red_days_last_week(df_sorted: pd.DataFrame, label_col: str) 
     return out
 
 
+def _resolve_v1_onnx_path(v1_onnx_path: Path | str = DEFAULT_V1_ONNX_PATH) -> Path:
+    """Return V1 ONNX path, extracting from git HEAD into gitignored `data/raw/v1_model/` if removed from app."""
+    p = Path(v1_onnx_path)
+    if p.exists():
+        return p
+    cached = RAW_DIR / "v1_model" / "lgbm_model_red_days_2026_01_14.onnx"
+    if cached.exists() and cached.stat().st_size > 0:
+        return cached
+    cached.parent.mkdir(parents=True, exist_ok=True)
+    blob = subprocess.check_output(
+        ["git", "show", "HEAD:predictempo-app/assets/neural_networks/lgbm_model_red_days_2026_01_14.onnx"],
+        cwd=str(PROJECT_ROOT),
+    )
+    cached.write_bytes(blob)
+    return cached
+
+
 def score_v1_onnx(
     df_slice: pd.DataFrame,
     label_col: str,
@@ -78,7 +96,8 @@ def score_v1_onnx(
 ) -> pd.Series:
     """Score V1 ONNX classifier (`date-aligned` or `as-served 1-day-shifted`) on `df_slice`."""
     ordered = df_slice.sort_values("date").reset_index(drop=True)
-    sess = ort.InferenceSession(str(v1_onnx_path), providers=["CPUExecutionProvider"])
+    resolved_v1 = _resolve_v1_onnx_path(v1_onnx_path)
+    sess = ort.InferenceSession(str(resolved_v1), providers=["CPUExecutionProvider"])
     input_names = [inp.name for inp in sess.get_inputs()]
     prob_output_name = sess.get_outputs()[1].name
 

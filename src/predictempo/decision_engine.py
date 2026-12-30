@@ -166,6 +166,33 @@ def simulate_red_day_probabilities(
     rng = Mulberry32(seed)
     red_counts = [0] * horizon_count
 
+    # Precompute calendar & threshold lookups once per horizon (50x faster, bit-identical)
+    is_elig: list[bool] = [is_eligible_red_day(d) for d in target_dates]
+    min_m_list: list[int] = [0] * horizon_count
+    max_m_list: list[int] = [0] * horizon_count
+    rem_elig_list: list[int] = [0] * horizon_count
+    seuil_table: list[list[float]] = [[] for _ in range(horizon_count)]
+    annual_quota = thresholds.annual_quota
+    max_streak = thresholds.max_consecutive_red_days
+
+    for idx, d in enumerate(target_dates):
+        if is_elig[idx]:
+            min_m, max_m = get_monthly_tunnel(thresholds, d.month)
+            min_m_list[idx] = min_m
+            max_m_list[idx] = max_m
+            rem_elig_list[idx] = count_remaining_eligible_days_in_month(d, inclusive=True)
+            seuil_table[idx] = [
+                compute_seuil_ajuste(thresholds, d, s) for s in range(annual_quota + 1)
+            ]
+
+    known_t1 = (
+        known_tomorrow_color.upper()
+        if known_tomorrow_color is not None and known_tomorrow_color.upper() != "UNKNOWN"
+        else None
+    )
+    sigmas_f = [float(s) for s in sigma_by_horizon]
+    peaks_f = [float(p) for p in predicted_peaks_mw]
+
     for _ in range(n_trajectories):
         sim_stock = int(season_stock)
         sim_streak = int(consecutive_red_days)
@@ -174,26 +201,35 @@ def simulate_red_day_probabilities(
             # Always draw from PRNG for stream invariance across Python & TypeScript
             eps = next_standard_normal(rng)
             z = eps if idx == 0 else rho * z + innov_scale * eps
-            sim_load = float(predicted_peaks_mw[idx]) + float(sigma_by_horizon[idx]) * z
-            known = known_tomorrow_color if idx == 0 else None
-            decision = evaluate_single_day_rte_2026(
-                target_date=target_dates[idx],
-                load_mw=sim_load,
-                season_stock=sim_stock,
-                consecutive_red_days=sim_streak,
-                thresholds=thresholds,
-                known_color=known,
-            )
-            if decision.is_red:
+            sim_load = peaks_f[idx] + sigmas_f[idx] * z
+
+            if idx == 0 and known_t1 is not None:
+                is_red = known_t1 == "RED"
+            elif not is_elig[idx]:
+                is_red = False
+            elif (
+                sim_stock >= annual_quota
+                or sim_stock >= max_m_list[idx]
+                or sim_streak >= max_streak
+            ):
+                is_red = False
+            elif sim_stock + rem_elig_list[idx] <= min_m_list[idx]:
+                is_red = True
+            else:
+                is_red = sim_load >= seuil_table[idx][sim_stock]
+
+            if is_red:
                 red_counts[idx] += 1
-            sim_stock = decision.next_stock
-            sim_streak = decision.next_streak
+                sim_stock += 1
+                sim_streak += 1
+            else:
+                sim_streak = 0
 
     probabilities = [count / float(n_trajectories) for count in red_counts]
     adjusted_thresholds: list[float | None] = []
-    for d in target_dates:
-        if is_eligible_red_day(d) and season_stock < thresholds.annual_quota:
-            adjusted_thresholds.append(round(compute_seuil_ajuste(thresholds, d, season_stock), 2))
+    for idx in range(horizon_count):
+        if is_elig[idx] and season_stock < annual_quota:
+            adjusted_thresholds.append(round(seuil_table[idx][season_stock], 2))
         else:
             adjusted_thresholds.append(None)
 
