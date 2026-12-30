@@ -1,0 +1,29 @@
+# Spec Delta
+
+## Purpose
+
+Retrieves, computes, and caches the live Tempo season state (cumulative red days since November 1, current-month red days, active consecutive red-day streak, and official today/tomorrow colors) in the mobile application to initialize deterministic RTE 2026 rules and Monte Carlo stock simulations.
+
+## ADDED Requirements
+
+### Requirement: Full Tempo season counter and streak computation
+The Tempo retriever service SHALL fetch the current Tempo season's daily history in a single batch query (`GET /api/joursTempo?periode=<YYYY-YYYY>`, cross-checked or backed up by `GET /api/stats`) and derive: (1) `todayColor`, (2) `tomorrowColor` (`UNKNOWN` when not yet published), (3) `seasonRedDaysCount` consumed since November 1, (4) `monthRedDaysCount` consumed in the reference month, and (5) `consecutiveRedDays` ending on the latest contiguous red workday.
+
+#### Scenario: Mid-winter season state with unpublished tomorrow color
+- **WHEN** the API returns season days up to December 30 with `6` red days consumed and `tomorrow` (`codeJour = 0`) not yet published
+- **THEN** the service returns `seasonRedDaysCount = 6`, `monthRedDaysCount` equal to December's red-day count, `tomorrowColor = TempoColor.UNKNOWN`, and the exact trailing consecutive red-day streak
+
+#### Scenario: Official tomorrow red day increments state for J+2..J+5
+- **WHEN** RTE has published `tomorrowColor = TempoColor.RED` (after ~11:00 CET)
+- **THEN** the season state exposes `tomorrowColor = TempoColor.RED` so downstream `J+2..J+5` simulations start with `seasonRedDaysCount + 1` and an incremented consecutive streak
+
+### Requirement: Date-aware and publication-aware cache invalidation
+The Tempo retriever cache SHALL key entries by local `Europe/Paris` calendar date and invalidate `UNKNOWN` tomorrow-color entries across the daily ~11:00 CET publication window, and SHALL NOT permanently cache failed HTTP responses.
+
+#### Scenario: App resumed after 11:00 CET publication or next calendar day
+- **WHEN** `tomorrowColor` was previously cached as `UNKNOWN` before 11:00 CET and a new prediction check runs after 11:00 CET (or on a new calendar day)
+- **THEN** the service bypasses the stale cache entry and fetches fresh Tempo data
+
+#### Scenario: Transient network failure recovery
+- **WHEN** a Tempo API request fails due to a transient network error
+- **THEN** the error result is not persisted in cache so a subsequent retry performs a fresh network request
