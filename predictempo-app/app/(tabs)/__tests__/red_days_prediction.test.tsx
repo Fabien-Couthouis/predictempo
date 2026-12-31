@@ -35,28 +35,72 @@ function flattenStyle(styleProp: any): Record<string, unknown> {
     return {};
 }
 
-describe('RedDaysWidget (6-day V2 traffic-light + rose UI)', () => {
+describe('RedDaysWidget (PredicTempo 6-day 3-color UI)', () => {
     beforeEach(() => {
         jest.clearAllMocks();
     });
 
-    it('renders 6 days with green/rose/red risk colors, right-aligned checkmark-circle on official days, and tap-to-expand details', async () => {
+    it('renders clean loading state without V2 label', async () => {
+        let resolveFn!: (bundle: PredictionBundle) => void;
+        mockedPredictRedDays.mockReturnValue(
+            new Promise<PredictionBundle>((resolve) => {
+                resolveFn = resolve;
+            })
+        );
+
+        let tree!: renderer.ReactTestRenderer;
+        act(() => {
+            tree = renderer.create(<RedDaysWidget />);
+        });
+
+        const loadingText = collectText(tree.root);
+        expect(loadingText).toContain('PredicTempo');
+        expect(loadingText).toContain('Calcul des prévisions...');
+        expect(loadingText).not.toContain('V2');
+
+        await act(async () => {
+            resolveFn({
+                referenceDate: '2027-01-10',
+                todayColor: TempoColor.BLUE,
+                tomorrowColor: TempoColor.UNKNOWN,
+                seasonRedDaysCount: 10,
+                seasonWhiteDaysCount: 20,
+                monthRedDaysCount: 4,
+                consecutiveRedDays: 0,
+                decisionThreshold: 0.2,
+                redModerateThreshold: 0.2,
+                redHighThreshold: 0.5,
+                whiteDecisionThreshold: 0.45,
+                predictions: [],
+            });
+        });
+    });
+
+    it('renders Blue/White/Pink/Red predicted cards, confirmed official/Layer 0 checkmarks, and 3-color tap-to-expand bar', async () => {
         const mockBundle: PredictionBundle = {
-            referenceDate: '2027-01-10', // Sunday
+            referenceDate: '2027-01-11', // Monday
             todayColor: TempoColor.WHITE,
             tomorrowColor: TempoColor.BLUE,
             seasonRedDaysCount: 10,
+            seasonWhiteDaysCount: 20,
             monthRedDaysCount: 4,
             consecutiveRedDays: 0,
             decisionThreshold: 0.2,
+            redModerateThreshold: 0.2,
+            redHighThreshold: 0.5,
+            whiteDecisionThreshold: 0.45,
             predictions: [
                 {
-                    date: '2027-01-11', // Lundi (official BLUE)
+                    date: '2027-01-12', // Mardi (official BLUE)
+                    probabilityBlue: 1.0,
+                    probabilityWhite: 0.0,
                     probabilityRed: 0.0,
                     isRedPredicted: false,
                     color: TempoColor.BLUE,
                     predictedPeakMw: 62000,
+                    predictedMean6h6hMw: 48000,
                     adjustedThresholdMw: null,
+                    whiteThresholdMw: null,
                     isOfficial: true,
                     riskLevel: 'official',
                     badge: 'Officiel',
@@ -65,60 +109,76 @@ describe('RedDaysWidget (6-day V2 traffic-light + rose UI)', () => {
                     reasonLabel: 'Couleur officielle RTE',
                 },
                 {
-                    date: '2027-01-12', // Mardi (low risk 8.0% -> soft green)
-                    probabilityRed: 0.08,
+                    date: '2027-01-13', // Mercredi (predicted White: B 25% / Bl 72% / R 3%)
+                    probabilityBlue: 0.25,
+                    probabilityWhite: 0.72,
+                    probabilityRed: 0.03,
                     isRedPredicted: false,
-                    color: TempoColor.BLUE_OR_WHITE,
+                    color: TempoColor.WHITE,
                     predictedPeakMw: 64200,
-                    adjustedThresholdMw: 70460,
+                    predictedMean6h6hMw: 55100,
+                    adjustedThresholdMw: null,
+                    whiteThresholdMw: 53400,
                     isOfficial: false,
                     riskLevel: 'low',
                     badge: null,
                     isDeterministicLayer0: false,
-                    decisionReason: 'threshold',
+                    decisionReason: 'monte_carlo',
                     reasonLabel: null,
                 },
                 {
-                    date: '2027-01-13', // Mercredi (moderate risk 38.0% -> rose)
-                    probabilityRed: 0.38,
+                    date: '2027-01-14', // Jeudi (predicted Pink after 43/43 Whites: B 70% / Bl 0% / R 30%)
+                    probabilityBlue: 0.7,
+                    probabilityWhite: 0.0,
+                    probabilityRed: 0.3,
                     isRedPredicted: true,
                     color: TempoColor.RED,
                     predictedPeakMw: 68100,
+                    predictedMean6h6hMw: 56000,
                     adjustedThresholdMw: 68840,
+                    whiteThresholdMw: null,
                     isOfficial: false,
                     riskLevel: 'moderate',
                     badge: null,
                     isDeterministicLayer0: false,
-                    decisionReason: 'threshold',
+                    decisionReason: 'monte_carlo',
                     reasonLabel: null,
                 },
                 {
-                    date: '2027-01-14', // Jeudi (high risk 74.0% -> red)
+                    date: '2027-01-15', // Vendredi (predicted Red: B 4% / Bl 22% / R 74%)
+                    probabilityBlue: 0.04,
+                    probabilityWhite: 0.22,
                     probabilityRed: 0.74,
                     isRedPredicted: true,
                     color: TempoColor.RED,
                     predictedPeakMw: 69400,
+                    predictedMean6h6hMw: 58200,
                     adjustedThresholdMw: 67800,
+                    whiteThresholdMw: 54000,
                     isOfficial: false,
                     riskLevel: 'high',
                     badge: null,
                     isDeterministicLayer0: false,
-                    decisionReason: 'threshold',
+                    decisionReason: 'monte_carlo',
                     reasonLabel: null,
                 },
                 {
-                    date: '2027-01-16', // Samedi (deterministic Layer 0 -> soft green, no icon, reason on tap)
+                    date: '2027-01-17', // Dimanche (deterministic Layer 0 Blue)
+                    probabilityBlue: 1.0,
+                    probabilityWhite: 0.0,
                     probabilityRed: 0.0,
                     isRedPredicted: false,
-                    color: TempoColor.BLUE_OR_WHITE,
-                    predictedPeakMw: 58000,
+                    color: TempoColor.BLUE,
+                    predictedPeakMw: 52000,
+                    predictedMean6h6hMw: 42000,
                     adjustedThresholdMw: null,
+                    whiteThresholdMw: null,
                     isOfficial: false,
                     riskLevel: 'low',
                     badge: null,
                     isDeterministicLayer0: true,
-                    decisionReason: 'ineligible_date',
-                    reasonLabel: 'Week-end non éligible',
+                    decisionReason: 'sunday_blue',
+                    reasonLabel: 'Dimanche (toujours bleu)',
                 },
             ],
         };
@@ -129,95 +189,143 @@ describe('RedDaysWidget (6-day V2 traffic-light + rose UI)', () => {
             tree = renderer.create(<RedDaysWidget />);
         });
 
+        const fullText = collectText(tree.root);
+        expect(fullText).toContain('PredicTempo');
+        expect(fullText).not.toContain('Les Jours Rouges');
+        expect(fullText).not.toContain('V2');
+
         const cards = [0, 1, 2, 3, 4, 5].map((idx) =>
             tree.root.findByProps({ testID: `day-card-${idx}` })
         );
         expect(cards).toHaveLength(6);
 
-        // checkmark-circle on confirmed days: official (Aujourd'hui, J+1) and Layer 0 deterministic (J+5 weekend)
+        // checkmark-circle on confirmed days: Aujourd'hui (0), official J+1 (1), Sunday Layer 0 (5)
         for (const idx of [0, 1, 5]) {
             const icon = tree.root.findByProps({ testID: `official-icon-${idx}` });
             expect(icon.props.name).toBe('checkmark-circle');
         }
-        // No icon on model/threshold-driven predictions
         for (const idx of [2, 3, 4]) {
             expect(tree.root.findAllByProps({ testID: `official-icon-${idx}` })).toHaveLength(0);
         }
 
-        // Verify colors:
-        // Aujourd'hui official WHITE = #FFFFFF, J+1 official BLUE = #44d3ca
-        // J+2 low = soft green #c8f2c2, J+3 moderate = rose #fde2e4, J+4 high = red #e53935, J+5 Layer 0 0% = soft green #c8f2c2
-        expect(flattenStyle(cards[0].props.style).backgroundColor).toBe('#FFFFFF');
-        expect(flattenStyle(cards[1].props.style).backgroundColor).toBe('#44d3ca');
-        expect(flattenStyle(cards[2].props.style).backgroundColor).toBe('#c8f2c2');
-        expect(flattenStyle(cards[3].props.style).backgroundColor).toBe('#fde2e4');
-        expect(flattenStyle(cards[4].props.style).backgroundColor).toBe('#e53935');
-        expect(flattenStyle(cards[5].props.style).backgroundColor).toBe('#c8f2c2');
+        // Verify 4 clean card states (no legacy #c8f2c2 green)
+        const bgColors = cards.map((c) => flattenStyle(c.props.style).backgroundColor);
+        expect(bgColors).not.toContain('#c8f2c2');
+        expect(bgColors[0]).toBe('#FFFFFF'); // Aujourd'hui WHITE
+        expect(bgColors[1]).toBe('#44d3ca'); // J+1 official BLUE
+        expect(bgColors[2]).toBe('#FFFFFF'); // J+2 predicted WHITE
+        expect(bgColors[3]).toBe('#fde2e4'); // J+3 predicted PINK
+        expect(bgColors[4]).toBe('#e53935'); // J+4 predicted RED
+        expect(bgColors[5]).toBe('#44d3ca'); // J+5 Sunday Layer 0 BLUE
 
-        // Tap J+2 (low risk, threshold-driven) -> expands to show 8.0% + Pic prévu vs Seuil
+        // Tap J+2 (predicted White) -> shows 3-color bar + Moy 6h-6h vs threshold
         await act(async () => {
             cards[2].props.onPress();
         });
-        expect(collectText(tree.root.findByProps({ testID: 'day-card-2' }))).toContain('Mardi · 8.0%');
+        expect(tree.root.findByProps({ testID: 'prob-bar-2' })).toBeTruthy();
+        expect(collectText(tree.root.findByProps({ testID: 'prob-labels-2' }))).toBe(
+            'Bleu 25% · Blanc 72% · Rouge 3%'
+        );
         expect(collectText(tree.root.findByProps({ testID: 'day-detail-2' }))).toBe(
-            'Pic prévu : 64,2 GW · Seuil ~70,5 GW'
+            'Moy. 6h-6h : 55,1 GW · Seuil ~53,4 GW'
         );
 
         // Second tap collapses J+2
         await act(async () => {
             tree.root.findByProps({ testID: 'day-card-2' }).props.onPress();
         });
+        expect(tree.root.findAllByProps({ testID: 'prob-bar-2' })).toHaveLength(0);
         expect(tree.root.findAllByProps({ testID: 'day-detail-2' })).toHaveLength(0);
 
-        // Tap J+4 (high risk) -> expands to show 74.0% + Pic prévu vs Seuil
+        // Tap J+3 (predicted Pink) -> shows 70/0/30 bar + Peak MW vs threshold
         await act(async () => {
-            tree.root.findByProps({ testID: 'day-card-4' }).props.onPress();
+            cards[3].props.onPress();
         });
-        expect(collectText(tree.root.findByProps({ testID: 'day-card-4' }))).toContain('Jeudi · 74.0%');
-        expect(collectText(tree.root.findByProps({ testID: 'day-detail-4' }))).toBe(
-            'Pic prévu : 69,4 GW · Seuil ~67,8 GW'
+        expect(collectText(tree.root.findByProps({ testID: 'prob-labels-3' }))).toBe(
+            'Bleu 70% · Blanc 0% · Rouge 30%'
+        );
+        expect(collectText(tree.root.findByProps({ testID: 'day-detail-3' }))).toBe(
+            'Pic prévu : 68,1 GW · Seuil ~68,8 GW'
         );
 
-        // Tap J+1 (official) -> shows Couleur officielle RTE (no GW threshold)
+        // Tap J+4 (predicted Red) -> shows 4/22/74 bar + both Peak and Mean vs thresholds
         await act(async () => {
-            tree.root.findByProps({ testID: 'day-card-1' }).props.onPress();
+            cards[4].props.onPress();
         });
+        expect(collectText(tree.root.findByProps({ testID: 'prob-labels-4' }))).toBe(
+            'Bleu 4% · Blanc 22% · Rouge 74%'
+        );
+        expect(collectText(tree.root.findByProps({ testID: 'day-detail-4' }))).toBe(
+            'Pic 69,4 GW/67,8 GW · Moy 58,2 GW/54,0 GW'
+        );
+
+        // Tap J+1 (official) -> shows Couleur officielle RTE (no prob bar)
+        await act(async () => {
+            cards[1].props.onPress();
+        });
+        expect(tree.root.findAllByProps({ testID: 'prob-bar-1' })).toHaveLength(0);
         expect(collectText(tree.root.findByProps({ testID: 'day-detail-1' }))).toBe(
             'Couleur officielle RTE'
         );
 
-        // Tap J+5 (deterministic Layer 0) -> shows Week-end non éligible (no GW threshold)
+        // Tap J+5 (Sunday Layer 0) -> shows Dimanche (toujours bleu)
         await act(async () => {
-            tree.root.findByProps({ testID: 'day-card-5' }).props.onPress();
+            cards[5].props.onPress();
         });
         expect(collectText(tree.root.findByProps({ testID: 'day-detail-5' }))).toBe(
-            'Week-end non éligible'
+            'Dimanche (toujours bleu)'
         );
     });
 
-    it('renders checkmark icon and forced clearing reason on tap for deterministic 100% day', async () => {
+    it('renders predicted Blue card and Vidage deterministic White card cleanly', async () => {
         const mockBundle: PredictionBundle = {
-            referenceDate: '2026-12-28',
+            referenceDate: '2027-08-29',
             todayColor: TempoColor.BLUE,
             tomorrowColor: TempoColor.UNKNOWN,
-            seasonRedDaysCount: 4,
-            monthRedDaysCount: 3,
+            seasonRedDaysCount: 22,
+            seasonWhiteDaysCount: 41,
+            monthRedDaysCount: 0,
             consecutiveRedDays: 0,
             decisionThreshold: 0.2,
+            redModerateThreshold: 0.2,
+            redHighThreshold: 0.5,
+            whiteDecisionThreshold: 0.45,
             predictions: [
                 {
-                    date: '2026-12-29',
-                    probabilityRed: 1.0,
-                    isRedPredicted: true,
-                    color: TempoColor.RED,
-                    predictedPeakMw: 40000,
+                    date: '2027-08-30', // Vidage White
+                    probabilityBlue: 0.0,
+                    probabilityWhite: 1.0,
+                    probabilityRed: 0.0,
+                    isRedPredicted: false,
+                    color: TempoColor.WHITE,
+                    predictedPeakMw: 20000,
+                    predictedMean6h6hMw: 20000,
                     adjustedThresholdMw: null,
+                    whiteThresholdMw: null,
                     isOfficial: false,
-                    riskLevel: 'high',
+                    riskLevel: 'low',
                     badge: null,
                     isDeterministicLayer0: true,
-                    decisionReason: 'forced_monthly_clearing',
-                    reasonLabel: 'Apurement forcé de fin de mois',
+                    decisionReason: 'forced_white_clearing',
+                    reasonLabel: 'Apurement forcé de fin de saison',
+                },
+                {
+                    date: '2027-04-14', // Predicted Blue
+                    probabilityBlue: 0.85,
+                    probabilityWhite: 0.15,
+                    probabilityRed: 0.0,
+                    isRedPredicted: false,
+                    color: TempoColor.BLUE,
+                    predictedPeakMw: 50000,
+                    predictedMean6h6hMw: 40000,
+                    adjustedThresholdMw: null,
+                    whiteThresholdMw: 45000,
+                    isOfficial: false,
+                    riskLevel: 'low',
+                    badge: null,
+                    isDeterministicLayer0: false,
+                    decisionReason: 'monte_carlo',
+                    reasonLabel: null,
                 },
             ],
         };
@@ -229,17 +337,26 @@ describe('RedDaysWidget (6-day V2 traffic-light + rose UI)', () => {
         });
 
         const card1 = tree.root.findByProps({ testID: 'day-card-1' });
-        expect(flattenStyle(card1.props.style).backgroundColor).toBe('#e53935');
+        const card2 = tree.root.findByProps({ testID: 'day-card-2' });
+        expect(flattenStyle(card1.props.style).backgroundColor).toBe('#FFFFFF');
+        expect(flattenStyle(card2.props.style).backgroundColor).toBe('#44d3ca');
         expect(tree.root.findByProps({ testID: 'official-icon-1' }).props.name).toBe(
             'checkmark-circle'
         );
+        expect(tree.root.findAllByProps({ testID: 'official-icon-2' })).toHaveLength(0);
 
         await act(async () => {
             card1.props.onPress();
         });
-        expect(collectText(tree.root.findByProps({ testID: 'day-card-1' }))).toContain('Mardi · 100.0%');
         expect(collectText(tree.root.findByProps({ testID: 'day-detail-1' }))).toBe(
-            'Apurement forcé de fin de mois'
+            'Apurement forcé de fin de saison'
+        );
+
+        await act(async () => {
+            card2.props.onPress();
+        });
+        expect(collectText(tree.root.findByProps({ testID: 'prob-labels-2' }))).toBe(
+            'Bleu 85% · Blanc 15% · Rouge 0%'
         );
     });
 

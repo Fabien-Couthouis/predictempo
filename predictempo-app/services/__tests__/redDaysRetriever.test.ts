@@ -53,15 +53,29 @@ describe('redDaysRetriever', () => {
             '2027-01-15',
         ];
         const fridayRecords = buildSeasonRecords(fiveDayStreak, [
+            { dateJour: '2026-09-15', codeJour: 2 },
+            { dateJour: '2026-10-20', codeJour: 2 },
+            { dateJour: '2026-12-01', codeJour: 2 },
             { dateJour: '2027-01-16', codeJour: 0 },
         ]);
         const fridayState = deriveTempoSeasonState(fridayRecords, '2027-01-15');
         expect(fridayState.season).toBe('2026-2027');
         expect(fridayState.seasonRedDaysCount).toBe(7);
+        expect(fridayState.seasonWhiteDaysCount).toBe(3);
         expect(fridayState.monthRedDaysCount).toBe(5);
         expect(fridayState.consecutiveRedDays).toBe(5);
         expect(fridayState.todayColor).toBe(TempoColor.RED);
         expect(fridayState.tomorrowColor).toBe(TempoColor.UNKNOWN);
+
+        // Published tomorrow WHITE does NOT increment seasonWhiteDaysCount (only through today)
+        const tomorrowWhiteRecords = buildSeasonRecords(fiveDayStreak, [
+            { dateJour: '2026-09-15', codeJour: 2 },
+            { dateJour: '2026-10-20', codeJour: 2 },
+            { dateJour: '2027-01-16', codeJour: 2 },
+        ]);
+        const tomorrowWhiteState = deriveTempoSeasonState(tomorrowWhiteRecords, '2027-01-15');
+        expect(tomorrowWhiteState.tomorrowColor).toBe(TempoColor.WHITE);
+        expect(tomorrowWhiteState.seasonWhiteDaysCount).toBe(2);
 
         // Saturday 2027-01-16 (BLUE) breaks consecutive streak back to 0
         const saturdayRecords = buildSeasonRecords(fiveDayStreak, [
@@ -129,7 +143,12 @@ describe('redDaysRetriever', () => {
             .mockResolvedValueOnce(makeJsonResponse({}, false, 503))
             .mockImplementation(async (url: string) => {
                 if (url.includes('/api/stats')) {
-                    return makeJsonResponse({ joursRougesConsommes: 11, joursRougesRestants: 11 });
+                    return makeJsonResponse({
+                        joursRougesConsommes: 11,
+                        joursRougesRestants: 11,
+                        joursBlancsConsommes: 19,
+                        joursBlancsRestants: 24,
+                    });
                 }
                 if (url.includes('/jourTempo/today')) {
                     return makeJsonResponse({ codeJour: 3 });
@@ -143,9 +162,34 @@ describe('redDaysRetriever', () => {
 
         const state = await retrieveTempoSeasonState(new Date('2027-01-12T12:00:00.000Z'));
         expect(state.seasonRedDaysCount).toBe(11);
+        expect(state.seasonWhiteDaysCount).toBe(19);
         expect(state.todayColor).toBe(TempoColor.RED);
         expect(state.tomorrowColor).toBe(TempoColor.WHITE);
         expect(state.consecutiveRedDays).toBe(1);
+
+        // Fallback with only joursBlancsRestants (clamped to 0..43)
+        clearTempoCache();
+        global.fetch = jest
+            .fn()
+            .mockResolvedValueOnce(makeJsonResponse({}, false, 503))
+            .mockImplementation(async (url: string) => {
+                if (url.includes('/api/stats')) {
+                    return makeJsonResponse({
+                        joursRougesRestants: 10,
+                        joursBlancsRestants: 13,
+                    });
+                }
+                if (url.includes('/jourTempo/today')) {
+                    return makeJsonResponse({ codeJour: 1 });
+                }
+                if (url.includes('/jourTempo/tomorrow')) {
+                    return makeJsonResponse({ codeJour: 0 });
+                }
+                return makeJsonResponse({}, false, 404);
+            }) as unknown as typeof fetch;
+        const stateRestants = await retrieveTempoSeasonState(new Date('2027-01-12T12:00:00.000Z'));
+        expect(stateRestants.seasonRedDaysCount).toBe(12);
+        expect(stateRestants.seasonWhiteDaysCount).toBe(30);
     });
 
     it('does not cache transient HTTP failures so subsequent retries succeed', async () => {

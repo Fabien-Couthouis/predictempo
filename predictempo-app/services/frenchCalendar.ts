@@ -254,6 +254,41 @@ export function isEligibleRedDay(iso: IsoDate): boolean {
 }
 
 /**
+ * Return true if `iso` is eligible for a Tempo White day (Sep 1 - Aug 31, non-Sunday).
+ */
+export function isEligibleWhiteDay(iso: IsoDate): boolean {
+    return getDayOfWeek(iso) !== 6;
+}
+
+/**
+ * Return 1-based day index within the Tempo season (Sep 1 = 1, Aug 31 = 365/366).
+ */
+export function getTempoDayIndex(iso: IsoDate): number {
+    const { year, month, day } = parseIsoDate(iso);
+    const startYear = getWinterStartYear(iso);
+    const targetUtc = Date.UTC(year, month - 1, day);
+    const seasonStartUtc = Date.UTC(startYear, 8, 1); // September = 8 (0-indexed)
+    return Math.floor((targetUtc - seasonStartUtc) / 86400000) + 1;
+}
+
+/**
+ * Count remaining non-Sunday days from `iso` through August 31 of the same Tempo season.
+ */
+export function countRemainingNonSundaysInSeason(iso: IsoDate, inclusive = true): number {
+    parseIsoDate(iso);
+    const seasonEnd = toIsoDate(getWinterStartYear(iso) + 1, 8, 31);
+    let cursor = inclusive ? iso : addDaysIso(iso, 1);
+    let count = 0;
+    while (cursor <= seasonEnd) {
+        if (getDayOfWeek(cursor) !== 6) {
+            count += 1;
+        }
+        cursor = addDaysIso(cursor, 1);
+    }
+    return count;
+}
+
+/**
  * Return true if weekday is a French bridge day (Monday before Tuesday holiday or Friday after Thursday holiday).
  */
 export function isBridgeDay(iso: IsoDate): boolean {

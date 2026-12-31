@@ -30,6 +30,7 @@ export interface CitySpec {
     v1_active?: boolean;
     load_weight: number;
     wind_weight: number;
+    solar_weight: number;
 }
 
 export interface HourlyCitySeries {
@@ -37,6 +38,7 @@ export interface HourlyCitySeries {
     timestampsUtcSec: number[];
     temperature2m: ArrayLike<number>;
     windSpeed100m: ArrayLike<number>;
+    shortwaveRadiation: ArrayLike<number>;
 }
 
 export interface WeatherFeatureRow {
@@ -51,6 +53,17 @@ interface CityDailyMetrics {
     windMorning: number;
     windEvening: number;
     windMean: number;
+}
+
+interface CityTempo6hMetrics {
+    temp6h6hMean: number;
+    wind6h6hMean: number;
+    solar6h6hMean: number;
+}
+
+interface CityAggregatedSeries {
+    daily: Map<IsoDate, CityDailyMetrics>;
+    tempo6h: Map<IsoDate, CityTempo6hMetrics>;
 }
 
 interface NationalDailyMetrics {
@@ -81,13 +94,15 @@ function buildRequiredDates(referenceDate: IsoDate, nDaysToPredict: number): Iso
 
 function aggregateSingleCity(
     series: HourlyCitySeries,
-    requiredDates: readonly IsoDate[]
-): Map<IsoDate, CityDailyMetrics> {
+    requiredDates: readonly IsoDate[],
+    forecastDates: readonly IsoDate[]
+): CityAggregatedSeries {
     const n = series.timestampsUtcSec.length;
     if (
         n === 0 ||
         series.temperature2m.length < n ||
-        series.windSpeed100m.length < n
+        series.windSpeed100m.length < n ||
+        series.shortwaveRadiation.length < n
     ) {
         throw new FetchWeatherError(
             `Incomplete hourly arrays for city ${series.cityId}: len=${n}`
@@ -95,10 +110,12 @@ function aggregateSingleCity(
     }
 
     const buckets = new Map<IsoDate, Map<number, { temp: number; wind: number }>>();
+    const tempoBuckets = new Map<IsoDate, { temp: number; wind: number; solar: number }[]>();
     for (let i = 0; i < n; i++) {
         const temp = Number(series.temperature2m[i]);
         const wind = Number(series.windSpeed100m[i]);
-        if (!Number.isFinite(temp) || !Number.isFinite(wind)) {
+        const solar = Number(series.shortwaveRadiation[i]);
+        if (!Number.isFinite(temp) || !Number.isFinite(wind) || !Number.isFinite(solar)) {
             continue;
         }
         const paris = getParisTimeParts(new Date(series.timestampsUtcSec[i] * 1000));
@@ -108,6 +125,14 @@ function aggregateSingleCity(
             buckets.set(paris.dateStr, dayBucket);
         }
         dayBucket.set(paris.hour, { temp, wind });
+
+        const tempoDate = paris.hour >= 6 ? paris.dateStr : addDaysIso(paris.dateStr, -1);
+        let tempoBucket = tempoBuckets.get(tempoDate);
+        if (!tempoBucket) {
+            tempoBucket = [];
+            tempoBuckets.set(tempoDate, tempoBucket);
+        }
+        tempoBucket.push({ temp, wind, solar });
     }
 
     const dailyMap = new Map<IsoDate, CityDailyMetrics>();
@@ -162,12 +187,27 @@ function aggregateSingleCity(
         });
     }
 
-    return dailyMap;
+    const tempo6hMap = new Map<IsoDate, CityTempo6hMetrics>();
+    for (const dateStr of forecastDates) {
+        const tempoBucket = tempoBuckets.get(dateStr);
+        if (!tempoBucket || tempoBucket.length < MIN_VALID_HOURS_PER_DAY) {
+            throw new FetchWeatherError(
+                `Missing or incomplete 6h-6h weather for ${series.cityId} on ${dateStr} (valid hours: ${tempoBucket ? tempoBucket.length : 0})`
+            );
+        }
+        tempo6hMap.set(dateStr, {
+            temp6h6hMean: meanOf(tempoBucket.map((e) => e.temp)),
+            wind6h6hMean: meanOf(tempoBucket.map((e) => e.wind)),
+            solar6h6hMean: meanOf(tempoBucket.map((e) => e.solar)),
+        });
+    }
+
+    return { daily: dailyMap, tempo6h: tempo6hMap };
 }
 
 /**
  * Aggregate multi-city hourly UTC series into exact Europe/Paris calendar-aligned
- * national + per-city + 3-day thermal inertia features for `J+1..J+nDaysToPredict`.
+ * national + per-city + 3-day thermal inertia + 6h-6h features for `J+1..J+nDaysToPredict`.
  */
 export function aggregateHourlySeriesToFeatures(
     seriesByCity: readonly HourlyCitySeries[],
@@ -185,14 +225,22 @@ export function aggregateHourlySeriesToFeatures(
     }
 
     const requiredDates = buildRequiredDates(referenceDate, nDaysToPredict);
+    const forecastDates: IsoDate[] = [];
+    for (let h = 1; h <= nDaysToPredict; h++) {
+        forecastDates.push(addDaysIso(referenceDate, h));
+    }
+
     const cityDaily = new Map<string, Map<IsoDate, CityDailyMetrics>>();
+    const cityTempo6h = new Map<string, Map<IsoDate, CityTempo6hMetrics>>();
 
     for (const city of cities) {
         const series = seriesMap.get(city.id.toUpperCase());
         if (!series) {
             throw new UndefinedCityError(`Missing hourly series for city ${city.id}`);
         }
-        cityDaily.set(city.id, aggregateSingleCity(series, requiredDates));
+        const aggregated = aggregateSingleCity(series, requiredDates, forecastDates);
+        cityDaily.set(city.id, aggregated.daily);
+        cityTempo6h.set(city.id, aggregated.tempo6h);
     }
 
     const nationalDaily = new Map<IsoDate, NationalDailyMetrics>();
@@ -240,7 +288,20 @@ export function aggregateHourlySeriesToFeatures(
         const natTempEvening3dLag =
             (nat1.natTempEvening + nat2.natTempEvening + nat3.natTempEvening) / 3.0;
 
+        let natTemp6h6hMean = 0;
+        let natWind6h6hMean = 0;
+        let natSolar6h6hMean = 0;
+        for (const city of cities) {
+            const m6h = cityTempo6h.get(city.id)!.get(d0)!;
+            natTemp6h6hMean += m6h.temp6h6hMean * city.load_weight;
+            natWind6h6hMean += m6h.wind6h6hMean * city.wind_weight;
+            natSolar6h6hMean += m6h.solar6h6hMean * city.solar_weight;
+        }
+
         const features: Record<string, number> = {
+            nat_temp_6h6h_mean: natTemp6h6hMean,
+            nat_wind_6h6h_mean: natWind6h6hMean,
+            nat_solar_6h6h_mean: natSolar6h6hMean,
             nat_temp_morning: nat0.natTempMorning,
             nat_temp_evening: nat0.natTempEvening,
             nat_temp_mean: nat0.natTempMean,
@@ -301,9 +362,9 @@ export async function retrieveHourlyWeatherFeatures(
     const params: Record<string, unknown> = {
         latitude: cities.map((c) => c.latitude),
         longitude: cities.map((c) => c.longitude),
-        hourly: ['temperature_2m', 'wind_speed_100m'],
+        hourly: ['temperature_2m', 'wind_speed_100m', 'shortwave_radiation'],
         past_days: 3,
-        forecast_days: nDaysToPredict + 1,
+        forecast_days: nDaysToPredict + 2,
         timezone: 'Europe/Paris',
     };
 
@@ -348,8 +409,9 @@ export async function retrieveHourlyWeatherFeatures(
 
         const tempArr = hourly.variables(0)?.valuesArray();
         const windArr = hourly.variables(1)?.valuesArray();
-        if (!tempArr || !windArr) {
-            throw new FetchWeatherError(`Missing temperature/wind arrays for ${city.id}`);
+        const solarArr = hourly.variables(2)?.valuesArray();
+        if (!tempArr || !windArr || !solarArr) {
+            throw new FetchWeatherError(`Missing temperature/wind/solar arrays for ${city.id}`);
         }
 
         return {
@@ -357,6 +419,7 @@ export async function retrieveHourlyWeatherFeatures(
             timestampsUtcSec,
             temperature2m: tempArr,
             windSpeed100m: windArr,
+            shortwaveRadiation: solarArr,
         };
     });
 

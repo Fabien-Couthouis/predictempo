@@ -572,5 +572,925 @@
         ]
       }
     }
+  ],
+  "bivariate_cases": [
+    {
+      "id": "sunday_blue_and_saturday_white_jan",
+      "description": "Fri-Tue mid-Jan: Sat eligible for White, Sun deterministic Blue 1.0",
+      "input": {
+        "reference_date": "2027-01-14",
+        "season_red_stock": 10,
+        "season_white_stock": 20,
+        "consecutive_red_days": 0,
+        "known_tomorrow_color": "UNKNOWN",
+        "predicted_peaks_mw": [
+          68000.0,
+          75000.0,
+          75000.0,
+          70000.0,
+          69000.0
+        ],
+        "predicted_means_6h6h_mw": [
+          56000.0,
+          58000.0,
+          58000.0,
+          54000.0,
+          52000.0
+        ],
+        "sigma_peak_by_horizon": [
+          2421.25,
+          2656.03,
+          3086.09,
+          3540.57,
+          4198.6
+        ],
+        "sigma_mean_by_horizon": [
+          2558.47,
+          2915.78,
+          3392.71,
+          3976.64,
+          4575.2
+        ],
+        "rho_peak": 0.5937,
+        "rho_mean": 0.7341,
+        "rho_peak_mean": 0.7322,
+        "n_trajectories": 1000,
+        "seed": 201
+      },
+      "expected": {
+        "dates": [
+          "2027-01-15",
+          "2027-01-16",
+          "2027-01-17",
+          "2027-01-18",
+          "2027-01-19"
+        ],
+        "probabilities_blue": [
+          0.004,
+          0.0,
+          1.0,
+          0.052000000000000005,
+          0.161
+        ],
+        "probabilities_white": [
+          0.136,
+          1.0,
+          0.0,
+          0.12,
+          0.23900000000000002
+        ],
+        "probabilities_red": [
+          0.86,
+          0.0,
+          0.0,
+          0.8280000000000001,
+          0.6
+        ],
+        "adjusted_red_thresholds_mw": [
+          65350.66,
+          null,
+          null,
+          63130.06,
+          60642.39
+        ],
+        "white_thresholds_mw": [
+          48150.0,
+          47925.0,
+          null,
+          47475.0,
+          47250.0
+        ],
+        "deterministic_layer0": [
+          false,
+          false,
+          true,
+          false,
+          false
+        ],
+        "decision_reasons": [
+          "monte_carlo",
+          "monte_carlo",
+          "sunday_blue",
+          "monte_carlo",
+          "monte_carlo"
+        ]
+      }
+    },
+    {
+      "id": "public_holiday_white_xmas",
+      "description": "Dec 24, Dec 25 holiday (White-eligible), Dec 26 Sat (White-eligible), Dec 27 Sun (Blue), Dec 28 Mon",
+      "input": {
+        "reference_date": "2026-12-23",
+        "season_red_stock": 4,
+        "season_white_stock": 15,
+        "consecutive_red_days": 0,
+        "known_tomorrow_color": "UNKNOWN",
+        "predicted_peaks_mw": [
+          90000.0,
+          90000.0,
+          90000.0,
+          90000.0,
+          72000.0
+        ],
+        "predicted_means_6h6h_mw": [
+          58000.0,
+          60000.0,
+          56000.0,
+          65000.0,
+          55000.0
+        ],
+        "sigma_peak_by_horizon": [
+          2421.25,
+          2656.03,
+          3086.09,
+          3540.57,
+          4198.6
+        ],
+        "sigma_mean_by_horizon": [
+          2558.47,
+          2915.78,
+          3392.71,
+          3976.64,
+          4575.2
+        ],
+        "rho_peak": 0.5937,
+        "rho_mean": 0.7341,
+        "rho_peak_mean": 0.7322,
+        "n_trajectories": 1000,
+        "seed": 202
+      },
+      "expected": {
+        "dates": [
+          "2026-12-24",
+          "2026-12-25",
+          "2026-12-26",
+          "2026-12-27",
+          "2026-12-28"
+        ],
+        "probabilities_blue": [
+          0.001,
+          0.0,
+          0.019,
+          1.0,
+          0.001
+        ],
+        "probabilities_white": [
+          0.999,
+          1.0,
+          0.981,
+          0.0,
+          0.0
+        ],
+        "probabilities_red": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.999
+        ],
+        "adjusted_red_thresholds_mw": [
+          null,
+          null,
+          null,
+          null,
+          59811.47
+        ],
+        "white_thresholds_mw": [
+          48975.0,
+          48750.0,
+          48525.0,
+          null,
+          48075.0
+        ],
+        "deterministic_layer0": [
+          false,
+          false,
+          false,
+          true,
+          false
+        ],
+        "decision_reasons": [
+          "monte_carlo",
+          "monte_carlo",
+          "monte_carlo",
+          "sunday_blue",
+          "monte_carlo"
+        ]
+      }
+    },
+    {
+      "id": "white_quota_exhausted_before_red",
+      "description": "White quota exhausted (43/43) with Red stock remaining -> P(White)==0.0, P(Blue)+P(Red)==1.0",
+      "input": {
+        "reference_date": "2027-02-07",
+        "season_red_stock": 18,
+        "season_white_stock": 43,
+        "consecutive_red_days": 0,
+        "known_tomorrow_color": "UNKNOWN",
+        "predicted_peaks_mw": [
+          68000.0,
+          70000.0,
+          69000.0,
+          67000.0,
+          66000.0
+        ],
+        "predicted_means_6h6h_mw": [
+          65000.0,
+          66000.0,
+          65000.0,
+          64000.0,
+          63000.0
+        ],
+        "sigma_peak_by_horizon": [
+          2421.25,
+          2656.03,
+          3086.09,
+          3540.57,
+          4198.6
+        ],
+        "sigma_mean_by_horizon": [
+          2558.47,
+          2915.78,
+          3392.71,
+          3976.64,
+          4575.2
+        ],
+        "rho_peak": 0.5937,
+        "rho_mean": 0.7341,
+        "rho_peak_mean": 0.7322,
+        "n_trajectories": 1000,
+        "seed": 203
+      },
+      "expected": {
+        "dates": [
+          "2027-02-08",
+          "2027-02-09",
+          "2027-02-10",
+          "2027-02-11",
+          "2027-02-12"
+        ],
+        "probabilities_blue": [
+          0.879,
+          0.583,
+          0.78,
+          0.87,
+          0.876
+        ],
+        "probabilities_white": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "probabilities_red": [
+          0.121,
+          0.417,
+          0.22,
+          0.13,
+          0.124
+        ],
+        "adjusted_red_thresholds_mw": [
+          70880.23,
+          69812.24,
+          68753.9,
+          67704.59,
+          66536.73
+        ],
+        "white_thresholds_mw": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "deterministic_layer0": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "decision_reasons": [
+          "monte_carlo",
+          "monte_carlo",
+          "monte_carlo",
+          "monte_carlo",
+          "monte_carlo"
+        ]
+      }
+    },
+    {
+      "id": "end_of_season_vidage_aug",
+      "description": "End-of-season Vidage: Aug 29 Sun Blue 1.0, Aug 30 & Aug 31 forced White 1.0",
+      "input": {
+        "reference_date": "2027-08-28",
+        "season_red_stock": 22,
+        "season_white_stock": 41,
+        "consecutive_red_days": 0,
+        "known_tomorrow_color": "UNKNOWN",
+        "predicted_peaks_mw": [
+          20000.0,
+          20000.0,
+          20000.0,
+          20000.0,
+          20000.0
+        ],
+        "predicted_means_6h6h_mw": [
+          20000.0,
+          20000.0,
+          20000.0,
+          20000.0,
+          20000.0
+        ],
+        "sigma_peak_by_horizon": [
+          2421.25,
+          2656.03,
+          3086.09,
+          3540.57,
+          4198.6
+        ],
+        "sigma_mean_by_horizon": [
+          2558.47,
+          2915.78,
+          3392.71,
+          3976.64,
+          4575.2
+        ],
+        "rho_peak": 0.5937,
+        "rho_mean": 0.7341,
+        "rho_peak_mean": 0.7322,
+        "n_trajectories": 1000,
+        "seed": 204
+      },
+      "expected": {
+        "dates": [
+          "2027-08-29",
+          "2027-08-30",
+          "2027-08-31",
+          "2027-09-01",
+          "2027-09-02"
+        ],
+        "probabilities_blue": [
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "probabilities_white": [
+          0.0,
+          1.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "probabilities_red": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "adjusted_red_thresholds_mw": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "white_thresholds_mw": [
+          null,
+          9450.0,
+          9225.0,
+          91125.0,
+          90900.0
+        ],
+        "deterministic_layer0": [
+          true,
+          true,
+          true,
+          false,
+          false
+        ],
+        "decision_reasons": [
+          "sunday_blue",
+          "forced_white_clearing",
+          "forced_white_clearing",
+          "monte_carlo",
+          "monte_carlo"
+        ]
+      }
+    },
+    {
+      "id": "official_tomorrow_blue",
+      "description": "Official J+1=BLUE published -> P(Blue)[0]=1.0, resets Red streak to 0",
+      "input": {
+        "reference_date": "2027-01-17",
+        "season_red_stock": 14,
+        "season_white_stock": 22,
+        "consecutive_red_days": 4,
+        "known_tomorrow_color": "BLUE",
+        "predicted_peaks_mw": [
+          85000.0,
+          71000.0,
+          72000.0,
+          73000.0,
+          70000.0
+        ],
+        "predicted_means_6h6h_mw": [
+          62000.0,
+          56000.0,
+          55000.0,
+          54000.0,
+          52000.0
+        ],
+        "sigma_peak_by_horizon": [
+          2421.25,
+          2656.03,
+          3086.09,
+          3540.57,
+          4198.6
+        ],
+        "sigma_mean_by_horizon": [
+          2558.47,
+          2915.78,
+          3392.71,
+          3976.64,
+          4575.2
+        ],
+        "rho_peak": 0.5937,
+        "rho_mean": 0.7341,
+        "rho_peak_mean": 0.7322,
+        "n_trajectories": 1000,
+        "seed": 205
+      },
+      "expected": {
+        "dates": [
+          "2027-01-18",
+          "2027-01-19",
+          "2027-01-20",
+          "2027-01-21",
+          "2027-01-22"
+        ],
+        "probabilities_blue": [
+          1.0,
+          0.015,
+          0.059000000000000004,
+          0.132,
+          0.273
+        ],
+        "probabilities_white": [
+          0.0,
+          0.978,
+          0.787,
+          0.445,
+          0.561
+        ],
+        "probabilities_red": [
+          0.0,
+          0.007,
+          0.154,
+          0.423,
+          0.166
+        ],
+        "adjusted_red_thresholds_mw": [
+          80385.53,
+          77571.32,
+          75013.04,
+          72708.78,
+          70769.0
+        ],
+        "white_thresholds_mw": [
+          49725.0,
+          49500.0,
+          49275.0,
+          49050.0,
+          48825.0
+        ],
+        "deterministic_layer0": [
+          true,
+          false,
+          false,
+          false,
+          false
+        ],
+        "decision_reasons": [
+          "official_known",
+          "monte_carlo",
+          "monte_carlo",
+          "monte_carlo",
+          "monte_carlo"
+        ]
+      }
+    },
+    {
+      "id": "official_tomorrow_white",
+      "description": "Official J+1=WHITE published -> P(White)[0]=1.0, increments white stock & resets Red streak",
+      "input": {
+        "reference_date": "2027-01-17",
+        "season_red_stock": 14,
+        "season_white_stock": 22,
+        "consecutive_red_days": 4,
+        "known_tomorrow_color": "WHITE",
+        "predicted_peaks_mw": [
+          85000.0,
+          71000.0,
+          72000.0,
+          73000.0,
+          70000.0
+        ],
+        "predicted_means_6h6h_mw": [
+          40000.0,
+          56000.0,
+          55000.0,
+          54000.0,
+          52000.0
+        ],
+        "sigma_peak_by_horizon": [
+          2421.25,
+          2656.03,
+          3086.09,
+          3540.57,
+          4198.6
+        ],
+        "sigma_mean_by_horizon": [
+          2558.47,
+          2915.78,
+          3392.71,
+          3976.64,
+          4575.2
+        ],
+        "rho_peak": 0.5937,
+        "rho_mean": 0.7341,
+        "rho_peak_mean": 0.7322,
+        "n_trajectories": 1000,
+        "seed": 206
+      },
+      "expected": {
+        "dates": [
+          "2027-01-18",
+          "2027-01-19",
+          "2027-01-20",
+          "2027-01-21",
+          "2027-01-22"
+        ],
+        "probabilities_blue": [
+          0.0,
+          0.027,
+          0.07100000000000001,
+          0.14100000000000001,
+          0.337
+        ],
+        "probabilities_white": [
+          1.0,
+          0.969,
+          0.755,
+          0.429,
+          0.491
+        ],
+        "probabilities_red": [
+          0.0,
+          0.004,
+          0.17400000000000002,
+          0.43,
+          0.17200000000000001
+        ],
+        "adjusted_red_thresholds_mw": [
+          80385.53,
+          77571.32,
+          75013.04,
+          72708.78,
+          70769.0
+        ],
+        "white_thresholds_mw": [
+          49725.0,
+          49500.0,
+          49275.0,
+          49050.0,
+          48825.0
+        ],
+        "deterministic_layer0": [
+          true,
+          false,
+          false,
+          false,
+          false
+        ],
+        "decision_reasons": [
+          "official_known",
+          "monte_carlo",
+          "monte_carlo",
+          "monte_carlo",
+          "monte_carlo"
+        ]
+      }
+    },
+    {
+      "id": "official_tomorrow_red",
+      "description": "Official J+1=RED published -> P(Red)[0]=1.0, increments red stock & streak",
+      "input": {
+        "reference_date": "2027-01-17",
+        "season_red_stock": 14,
+        "season_white_stock": 22,
+        "consecutive_red_days": 2,
+        "known_tomorrow_color": "RED",
+        "predicted_peaks_mw": [
+          55000.0,
+          71000.0,
+          72000.0,
+          73000.0,
+          70000.0
+        ],
+        "predicted_means_6h6h_mw": [
+          40000.0,
+          56000.0,
+          55000.0,
+          54000.0,
+          52000.0
+        ],
+        "sigma_peak_by_horizon": [
+          2421.25,
+          2656.03,
+          3086.09,
+          3540.57,
+          4198.6
+        ],
+        "sigma_mean_by_horizon": [
+          2558.47,
+          2915.78,
+          3392.71,
+          3976.64,
+          4575.2
+        ],
+        "rho_peak": 0.5937,
+        "rho_mean": 0.7341,
+        "rho_peak_mean": 0.7322,
+        "n_trajectories": 1000,
+        "seed": 207
+      },
+      "expected": {
+        "dates": [
+          "2027-01-18",
+          "2027-01-19",
+          "2027-01-20",
+          "2027-01-21",
+          "2027-01-22"
+        ],
+        "probabilities_blue": [
+          0.0,
+          0.023,
+          0.068,
+          0.165,
+          0.354
+        ],
+        "probabilities_white": [
+          0.0,
+          0.977,
+          0.929,
+          0.734,
+          0.5740000000000001
+        ],
+        "probabilities_red": [
+          1.0,
+          0.0,
+          0.003,
+          0.101,
+          0.07200000000000001
+        ],
+        "adjusted_red_thresholds_mw": [
+          80385.53,
+          77571.32,
+          75013.04,
+          72708.78,
+          70769.0
+        ],
+        "white_thresholds_mw": [
+          49725.0,
+          49500.0,
+          49275.0,
+          49050.0,
+          48825.0
+        ],
+        "deterministic_layer0": [
+          true,
+          false,
+          false,
+          false,
+          false
+        ],
+        "decision_reasons": [
+          "official_known",
+          "monte_carlo",
+          "monte_carlo",
+          "monte_carlo",
+          "monte_carlo"
+        ]
+      }
+    },
+    {
+      "id": "borderline_red_white_coupling",
+      "description": "Borderline Red/White winter workdays testing bivariate correlation and combined stock coupling",
+      "input": {
+        "reference_date": "2027-01-10",
+        "season_red_stock": 10,
+        "season_white_stock": 24,
+        "consecutive_red_days": 0,
+        "known_tomorrow_color": "UNKNOWN",
+        "predicted_peaks_mw": [
+          68500.0,
+          69500.0,
+          70000.0,
+          68000.0,
+          65000.0
+        ],
+        "predicted_means_6h6h_mw": [
+          54500.0,
+          55500.0,
+          56000.0,
+          53500.0,
+          51000.0
+        ],
+        "sigma_peak_by_horizon": [
+          2421.25,
+          2656.03,
+          3086.09,
+          3540.57,
+          4198.6
+        ],
+        "sigma_mean_by_horizon": [
+          2558.47,
+          2915.78,
+          3392.71,
+          3976.64,
+          4575.2
+        ],
+        "rho_peak": 0.5937,
+        "rho_mean": 0.7341,
+        "rho_peak_mean": 0.7322,
+        "n_trajectories": 1000,
+        "seed": 208
+      },
+      "expected": {
+        "dates": [
+          "2027-01-11",
+          "2027-01-12",
+          "2027-01-13",
+          "2027-01-14",
+          "2027-01-15"
+        ],
+        "probabilities_blue": [
+          0.053,
+          0.053,
+          0.068,
+          0.24,
+          0.48
+        ],
+        "probabilities_white": [
+          0.905,
+          0.649,
+          0.466,
+          0.498,
+          0.377
+        ],
+        "probabilities_red": [
+          0.042,
+          0.298,
+          0.466,
+          0.262,
+          0.14300000000000002
+        ],
+        "adjusted_red_thresholds_mw": [
+          72363.24,
+          70460.3,
+          68840.1,
+          67263.18,
+          65350.66
+        ],
+        "white_thresholds_mw": [
+          50550.0,
+          50325.0,
+          50100.0,
+          49875.0,
+          49650.0
+        ],
+        "deterministic_layer0": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "decision_reasons": [
+          "monte_carlo",
+          "monte_carlo",
+          "monte_carlo",
+          "monte_carlo",
+          "monte_carlo"
+        ]
+      }
+    },
+    {
+      "id": "off_winter_spring_white_blue",
+      "description": "Off-winter April forecast: Red=0.0 across all horizons, White vs Blue active",
+      "input": {
+        "reference_date": "2027-04-12",
+        "season_red_stock": 22,
+        "season_white_stock": 38,
+        "consecutive_red_days": 0,
+        "known_tomorrow_color": "UNKNOWN",
+        "predicted_peaks_mw": [
+          55000.0,
+          56000.0,
+          54000.0,
+          52000.0,
+          50000.0
+        ],
+        "predicted_means_6h6h_mw": [
+          42000.0,
+          44500.0,
+          43000.0,
+          40000.0,
+          38000.0
+        ],
+        "sigma_peak_by_horizon": [
+          2421.25,
+          2656.03,
+          3086.09,
+          3540.57,
+          4198.6
+        ],
+        "sigma_mean_by_horizon": [
+          2558.47,
+          2915.78,
+          3392.71,
+          3976.64,
+          4575.2
+        ],
+        "rho_peak": 0.5937,
+        "rho_mean": 0.7341,
+        "rho_peak_mean": 0.7322,
+        "n_trajectories": 1000,
+        "seed": 209
+      },
+      "expected": {
+        "dates": [
+          "2027-04-13",
+          "2027-04-14",
+          "2027-04-15",
+          "2027-04-16",
+          "2027-04-17"
+        ],
+        "probabilities_blue": [
+          0.158,
+          0.061,
+          0.185,
+          0.507,
+          0.673
+        ],
+        "probabilities_white": [
+          0.842,
+          0.9390000000000001,
+          0.8150000000000001,
+          0.493,
+          0.327
+        ],
+        "probabilities_red": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "adjusted_red_thresholds_mw": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "white_thresholds_mw": [
+          39600.0,
+          39375.0,
+          39150.0,
+          38925.0,
+          38700.0
+        ],
+        "deterministic_layer0": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "decision_reasons": [
+          "monte_carlo",
+          "monte_carlo",
+          "monte_carlo",
+          "monte_carlo",
+          "monte_carlo"
+        ]
+      }
+    }
   ]
 }

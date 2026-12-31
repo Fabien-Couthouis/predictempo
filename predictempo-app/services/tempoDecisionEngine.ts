@@ -3,8 +3,11 @@ import {
     IsoDate,
     addDaysIso,
     countRemainingEligibleDaysInMonth,
+    countRemainingNonSundaysInSeason,
     getDayOfWeek,
+    getTempoDayIndex,
     isEligibleRedDay,
+    isEligibleWhiteDay,
     isInWinterWindow,
     isPublicHoliday,
     isRte2026ExcludedDate,
@@ -12,6 +15,17 @@ import {
 } from './frenchCalendar';
 
 export type KnownTempoColor = 'UNKNOWN' | 'BLUE' | 'WHITE' | 'RED';
+
+export interface WhiteThresholdsConfig {
+    source_workbook: string;
+    annual_quota: number;
+    combined_quota: number;
+    season_start_mm_dd: string;
+    excluded_weekday: number;
+    coeff_a_mw: number;
+    coeff_b_mw_per_day: number;
+    coeff_c_mw_per_stock: number;
+}
 
 export interface RteThresholdsConfig {
     season: string;
@@ -28,6 +42,7 @@ export interface RteThresholdsConfig {
     };
     j2_margin_multiplier?: number;
     base_thresholds_mw: Record<string, Record<string, number>>;
+    white_thresholds: WhiteThresholdsConfig;
 }
 
 export type StepDecisionReason =
@@ -67,6 +82,46 @@ export interface SimulationInput {
     nTrajectories?: number;
     seed?: number | null;
     knownTomorrowColor?: KnownTempoColor | null;
+}
+
+export type TempoColorDecisionReason =
+    | 'official_known'
+    | 'sunday_blue'
+    | 'white_quota_exhausted'
+    | 'combined_quota_exhausted'
+    | 'forced_white_clearing'
+    | 'forced_monthly_clearing'
+    | 'monte_carlo';
+
+export interface TempoColorSimulationInput {
+    referenceDate: IsoDate;
+    predictedPeaksMw: readonly number[];
+    predictedMeans6h6hMw: readonly number[];
+    seasonRedStock: number;
+    seasonWhiteStock: number;
+    consecutiveRedDays: number;
+    thresholds?: RteThresholdsConfig;
+    sigmaPeakByHorizon: readonly number[];
+    sigmaMeanByHorizon: readonly number[];
+    rhoPeak: number;
+    rhoMean: number;
+    rhoPeakMean: number;
+    nTrajectories?: number;
+    seed?: number | null;
+    knownTomorrowColor?: KnownTempoColor | null;
+}
+
+export interface TempoColorMonteCarloResult {
+    dates: IsoDate[];
+    probabilitiesBlue: number[];
+    probabilitiesWhite: number[];
+    probabilitiesRed: number[];
+    predictedPeaksMw: number[];
+    predictedMeans6h6hMw: number[];
+    adjustedRedThresholdsMw: (number | null)[];
+    whiteThresholdsMw: (number | null)[];
+    deterministicLayer0: boolean[];
+    decisionReasons: TempoColorDecisionReason[];
 }
 
 const DEFAULT_THRESHOLDS: RteThresholdsConfig = bundledThresholds as RteThresholdsConfig;
@@ -153,6 +208,27 @@ export function computeSeuilAjuste(
     if (mult < min_multiplier) mult = min_multiplier;
     if (mult > max_multiplier) mult = max_multiplier;
     return baseMw * mult;
+}
+
+/**
+ * Evaluate RTE 2026-2027 White-day linear threshold `A - B * j - C * s_rem`.
+ */
+export function computeSeuilBlanc(
+    thresholds: RteThresholdsConfig | WhiteThresholdsConfig,
+    isoOrIndex: IsoDate | number,
+    remainingCombinedStock: number
+): number {
+    const wt = 'white_thresholds' in thresholds ? thresholds.white_thresholds : thresholds;
+    if (remainingCombinedStock < 0 || remainingCombinedStock > wt.combined_quota) {
+        throw new Error(
+            `remainingCombinedStock must be in 0..${wt.combined_quota}, got ${remainingCombinedStock}`
+        );
+    }
+    if (remainingCombinedStock === 0) {
+        return 999999.0;
+    }
+    const j = typeof isoOrIndex === 'number' ? isoOrIndex : getTempoDayIndex(isoOrIndex);
+    return wt.coeff_a_mw - wt.coeff_b_mw_per_day * j - wt.coeff_c_mw_per_stock * remainingCombinedStock;
 }
 
 /**
@@ -384,6 +460,292 @@ export function formatDeterministicReasonFr(
             return 'Quota mensuel atteint';
         case 'streak_cap_reached':
             return 'Plafond de 5 jours rouges consécutifs';
+        case 'forced_monthly_clearing':
+            return 'Apurement forcé de fin de mois';
+    }
+}
+
+function clampCorrelation(rho: number): number {
+    return Math.max(-0.999, Math.min(0.999, rho));
+}
+
+/**
+ * Run N-trajectory correlated bivariate AR(1) 3-color Monte Carlo simulation for J+1..J+H.
+ */
+export function simulateTempoColorProbabilities(
+    input: TempoColorSimulationInput
+): TempoColorMonteCarloResult {
+    const thresholds = input.thresholds ?? DEFAULT_THRESHOLDS;
+    const wt = thresholds.white_thresholds;
+    const nTrajectories = input.nTrajectories ?? 1000;
+    const horizonCount = input.predictedPeaksMw.length;
+
+    if (
+        horizonCount === 0 ||
+        input.predictedMeans6h6hMw.length !== horizonCount ||
+        input.sigmaPeakByHorizon.length !== horizonCount ||
+        input.sigmaMeanByHorizon.length !== horizonCount
+    ) {
+        throw new Error('All forecast and sigma sequences must be non-empty and equal length');
+    }
+    if (input.rhoPeak < 0 || input.rhoPeak >= 1 || input.rhoMean < 0 || input.rhoMean >= 1) {
+        throw new Error(
+            `AR(1) rhos must satisfy 0 <= rho < 1, got peak=${input.rhoPeak}, mean=${input.rhoMean}`
+        );
+    }
+    if (input.rhoPeakMean <= -1 || input.rhoPeakMean >= 1) {
+        throw new Error(`rhoPeakMean must satisfy -1 < rho < 1, got ${input.rhoPeakMean}`);
+    }
+    if (nTrajectories < 1) {
+        throw new Error(`nTrajectories must be >= 1, got ${nTrajectories}`);
+    }
+    if (input.seasonRedStock < 0 || input.seasonRedStock > thresholds.annual_quota) {
+        throw new Error(`seasonRedStock out of range: ${input.seasonRedStock}`);
+    }
+    if (input.seasonWhiteStock < 0 || input.seasonWhiteStock > wt.annual_quota) {
+        throw new Error(`seasonWhiteStock out of range: ${input.seasonWhiteStock}`);
+    }
+
+    const targetDates: IsoDate[] = [];
+    for (let h = 1; h <= horizonCount; h++) {
+        targetDates.push(addDaysIso(input.referenceDate, h));
+    }
+
+    const rhoPm = clampCorrelation(input.rhoPeakMean);
+    const cholM1 = Math.sqrt(1.0 - rhoPm * rhoPm);
+    const innovScaleP = Math.sqrt(1.0 - input.rhoPeak * input.rhoPeak);
+    const innovScaleM = Math.sqrt(1.0 - input.rhoMean * input.rhoMean);
+    const rhoTilde = clampCorrelation(
+        (rhoPm * (1.0 - input.rhoPeak * input.rhoMean)) / (innovScaleP * innovScaleM)
+    );
+    const cholMInnov = Math.sqrt(1.0 - rhoTilde * rhoTilde);
+
+    let nextUniform: () => number;
+    if (input.seed === null) {
+        nextUniform = () => Math.random();
+    } else {
+        const rng = new Mulberry32(input.seed ?? 42);
+        nextUniform = () => rng.nextFloat();
+    }
+
+    const blueCounts = new Array<number>(horizonCount).fill(0);
+    const whiteCounts = new Array<number>(horizonCount).fill(0);
+    const redCounts = new Array<number>(horizonCount).fill(0);
+
+    const redQuota = thresholds.annual_quota;
+    const whiteQuota = wt.annual_quota;
+    const combinedQuota = wt.combined_quota;
+    const maxStreak = thresholds.max_consecutive_red_days;
+
+    const isRedElig = targetDates.map((d) => isEligibleRedDay(d));
+    const isWhiteElig = targetDates.map((d) => isEligibleWhiteDay(d));
+    const minMList = new Array<number>(horizonCount).fill(0);
+    const maxMList = new Array<number>(horizonCount).fill(0);
+    const remRedEligList = new Array<number>(horizonCount).fill(0);
+    const remNonSundaysList = new Array<number>(horizonCount).fill(0);
+    const seuilRedTable: number[][] = Array.from({ length: horizonCount }, () => []);
+    const seuilWhiteTable: number[][] = Array.from({ length: horizonCount }, () => []);
+
+    for (let idx = 0; idx < horizonCount; idx++) {
+        const d = targetDates[idx];
+        if (isRedElig[idx]) {
+            const { month } = parseIsoDate(d);
+            const [minM, maxM] = getMonthlyTunnel(thresholds, month);
+            minMList[idx] = minM;
+            maxMList[idx] = maxM;
+            remRedEligList[idx] = countRemainingEligibleDaysInMonth(d, true);
+            for (let s = 0; s <= redQuota; s++) {
+                seuilRedTable[idx].push(computeSeuilAjuste(thresholds, d, s));
+            }
+        }
+        if (isWhiteElig[idx]) {
+            remNonSundaysList[idx] = countRemainingNonSundaysInSeason(d, true);
+            const jIdx = getTempoDayIndex(d);
+            for (let sRem = 0; sRem <= combinedQuota; sRem++) {
+                seuilWhiteTable[idx].push(computeSeuilBlanc(wt, jIdx, sRem));
+            }
+        }
+    }
+
+    const knownT1 =
+        input.knownTomorrowColor && input.knownTomorrowColor !== 'UNKNOWN'
+            ? input.knownTomorrowColor
+            : null;
+
+    for (let traj = 0; traj < nTrajectories; traj++) {
+        let simRedStock = Math.trunc(input.seasonRedStock);
+        let simWhiteStock = Math.trunc(input.seasonWhiteStock);
+        let simStreak = Math.trunc(input.consecutiveRedDays);
+        let zP = 0.0;
+        let zM = 0.0;
+
+        for (let idx = 0; idx < horizonCount; idx++) {
+            // Always draw both normals per step for cross-language PRNG stream invariance
+            const epsP = nextStandardNormal(nextUniform);
+            const epsM = nextStandardNormal(nextUniform);
+            if (idx === 0) {
+                zP = epsP;
+                zM = rhoPm * epsP + cholM1 * epsM;
+            } else {
+                const uP = epsP;
+                const uM = rhoTilde * epsP + cholMInnov * epsM;
+                zP = input.rhoPeak * zP + innovScaleP * uP;
+                zM = input.rhoMean * zM + innovScaleM * uM;
+            }
+
+            const simPeak = input.predictedPeaksMw[idx] + input.sigmaPeakByHorizon[idx] * zP;
+            const simMean = input.predictedMeans6h6hMw[idx] + input.sigmaMeanByHorizon[idx] * zM;
+
+            let color: 'BLUE' | 'WHITE' | 'RED';
+            if (idx === 0 && knownT1 !== null) {
+                color = knownT1;
+            } else {
+                let isRed = false;
+                if (isRedElig[idx]) {
+                    if (
+                        simRedStock < redQuota &&
+                        simRedStock < maxMList[idx] &&
+                        simStreak < maxStreak
+                    ) {
+                        if (simRedStock + remRedEligList[idx] <= minMList[idx]) {
+                            isRed = true;
+                        } else if (simPeak >= seuilRedTable[idx][simRedStock]) {
+                            isRed = true;
+                        }
+                    }
+                }
+
+                if (isRed) {
+                    color = 'RED';
+                } else if (!isWhiteElig[idx] || simWhiteStock >= whiteQuota) {
+                    color = 'BLUE';
+                } else if (remNonSundaysList[idx] <= whiteQuota - simWhiteStock) {
+                    color = 'WHITE';
+                } else {
+                    const sRem = combinedQuota - (simRedStock + simWhiteStock);
+                    if (sRem <= 0) {
+                        color = 'BLUE';
+                    } else if (simMean >= seuilWhiteTable[idx][sRem]) {
+                        color = 'WHITE';
+                    } else {
+                        color = 'BLUE';
+                    }
+                }
+            }
+
+            if (color === 'RED') {
+                redCounts[idx] += 1;
+                simRedStock += 1;
+                simStreak += 1;
+            } else if (color === 'WHITE') {
+                whiteCounts[idx] += 1;
+                simWhiteStock += 1;
+                simStreak = 0;
+            } else {
+                blueCounts[idx] += 1;
+                simStreak = 0;
+            }
+        }
+    }
+
+    const invN = 1.0 / nTrajectories;
+    const probabilitiesBlue = blueCounts.map((c) => c * invN);
+    const probabilitiesWhite = whiteCounts.map((c) => c * invN);
+    const probabilitiesRed = redCounts.map((c) => c * invN);
+
+    const adjustedRedThresholdsMw: (number | null)[] = [];
+    const whiteThresholdsMw: (number | null)[] = [];
+    const deterministicLayer0: boolean[] = [];
+    const decisionReasons: TempoColorDecisionReason[] = [];
+
+    const refSRem = Math.max(
+        0,
+        Math.min(combinedQuota, combinedQuota - (input.seasonRedStock + input.seasonWhiteStock))
+    );
+    for (let idx = 0; idx < horizonCount; idx++) {
+        const redTh =
+            isRedElig[idx] && input.seasonRedStock < redQuota
+                ? Math.round(seuilRedTable[idx][input.seasonRedStock] * 100) / 100
+                : null;
+        const whiteTh =
+            isWhiteElig[idx] && input.seasonWhiteStock < whiteQuota && refSRem > 0
+                ? Math.round(seuilWhiteTable[idx][refSRem] * 100) / 100
+                : null;
+        adjustedRedThresholdsMw.push(redTh);
+        whiteThresholdsMw.push(whiteTh);
+
+        const pb = probabilitiesBlue[idx];
+        const pw = probabilitiesWhite[idx];
+        const pr = probabilitiesRed[idx];
+        let reason: TempoColorDecisionReason;
+        let isDet: boolean;
+
+        if (idx === 0 && knownT1 !== null) {
+            reason = 'official_known';
+            isDet = true;
+        } else if (!isWhiteElig[idx]) {
+            reason = 'sunday_blue';
+            isDet = true;
+        } else if (
+            input.seasonWhiteStock >= whiteQuota &&
+            (!isRedElig[idx] || input.seasonRedStock >= redQuota)
+        ) {
+            reason = 'white_quota_exhausted';
+            isDet = true;
+        } else if (pb === 1.0 && pr === 0.0 && pw === 0.0 && refSRem <= 0) {
+            reason = 'combined_quota_exhausted';
+            isDet = true;
+        } else if (pw === 1.0 && remNonSundaysList[idx] <= whiteQuota - input.seasonWhiteStock) {
+            reason = 'forced_white_clearing';
+            isDet = true;
+        } else if (
+            pr === 1.0 &&
+            isRedElig[idx] &&
+            input.seasonRedStock + remRedEligList[idx] <= minMList[idx]
+        ) {
+            reason = 'forced_monthly_clearing';
+            isDet = true;
+        } else {
+            reason = 'monte_carlo';
+            isDet = false;
+        }
+
+        deterministicLayer0.push(isDet);
+        decisionReasons.push(reason);
+    }
+
+    return {
+        dates: targetDates,
+        probabilitiesBlue,
+        probabilitiesWhite,
+        probabilitiesRed,
+        predictedPeaksMw: [...input.predictedPeaksMw],
+        predictedMeans6h6hMw: [...input.predictedMeans6h6hMw],
+        adjustedRedThresholdsMw,
+        whiteThresholdsMw,
+        deterministicLayer0,
+        decisionReasons,
+    };
+}
+
+/**
+ * Format a 3-color deterministic Layer 0 or official RTE reason into a clear French UI label.
+ * Returns `null` for Monte Carlo threshold-driven days.
+ */
+export function formatTempoColorReasonFr(reason: TempoColorDecisionReason): string | null {
+    switch (reason) {
+        case 'monte_carlo':
+            return null;
+        case 'official_known':
+            return 'Couleur officielle RTE';
+        case 'sunday_blue':
+            return 'Dimanche (toujours bleu)';
+        case 'white_quota_exhausted':
+            return 'Quota blanc 43/43 atteint';
+        case 'combined_quota_exhausted':
+            return 'Quota combiné 65/65 atteint';
+        case 'forced_white_clearing':
+            return 'Apurement forcé de fin de saison';
         case 'forced_monthly_clearing':
             return 'Apurement forcé de fin de mois';
     }

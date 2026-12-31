@@ -1,0 +1,404 @@
+{
+  "version": "2.0",
+  "model_filename": "lgbm_mean_residual_load_6h6h_v2.onnx",
+  "target": "mean_residual_load_6h6h_mw",
+  "target_unit": "MW",
+  "output_name": "variable",
+  "training_seasons": [
+    "2017-2018",
+    "2018-2019",
+    "2019-2020",
+    "2020-2021",
+    "2021-2022",
+    "2022-2023",
+    "2023-2024",
+    "2024-2025",
+    "2025-2026"
+  ],
+  "trend_base_year": 2017,
+  "openmeteo_model": "best_match",
+  "feature_columns": [
+    "day_of_year",
+    "dayofweek",
+    "is_public_holiday",
+    "school_holidays_count",
+    "is_bridge_day",
+    "installed_wind_capacity_mw",
+    "installed_solar_capacity_mw",
+    "years_since_2017",
+    "nat_temp_6h6h_mean",
+    "nat_temp_morning",
+    "nat_temp_evening",
+    "nat_wind_6h6h_mean",
+    "nat_solar_6h6h_mean",
+    "nat_solar_mw_proxy",
+    "nat_temp_mean_lag1",
+    "nat_temp_mean_lag2",
+    "nat_temp_mean_lag3",
+    "nat_temp_mean_3d_lag",
+    "nat_temp_evening_lag1",
+    "nat_temp_evening_lag2",
+    "nat_temp_evening_lag3",
+    "nat_temp_evening_3d_lag",
+    "nat_cold_wave_delta"
+  ],
+  "sin_cos": {
+    "column": "day_of_year",
+    "period": 365.25
+  },
+  "lgbm_params": {
+    "objective": "regression",
+    "n_estimators": 450,
+    "learning_rate": 0.05,
+    "max_depth": 3,
+    "num_leaves": 8,
+    "min_child_samples": 25,
+    "subsample": 0.8,
+    "subsample_freq": 1,
+    "colsample_bytree": 1.0,
+    "reg_alpha": 5.0,
+    "reg_lambda": 1.0,
+    "random_state": 42,
+    "n_jobs": 1,
+    "force_row_wise": true,
+    "verbose": -1
+  },
+  "tail_weight": 1.5,
+  "sigma_model_mw": 2084.11,
+  "sigma_meteo_mw_by_horizon": {
+    "1": 1484.0,
+    "2": 2039.18,
+    "3": 2677.12,
+    "4": 3386.77,
+    "5": 4072.95
+  },
+  "sigma_mw_by_horizon": {
+    "1": 2558.47,
+    "2": 2915.78,
+    "3": 3392.71,
+    "4": 3976.64,
+    "5": 4575.2
+  },
+  "ar1_rho": 0.7341,
+  "rho_peak_mean": 0.7322,
+  "innovation_rho_tilde": 0.7559,
+  "n_shared_winter_workdays": 932,
+  "mc_trajectories": 1000,
+  "ui_thresholds": {
+    "red_moderate_threshold": 0.2,
+    "red_high_threshold": 0.5,
+    "white_decision_threshold": 0.45
+  },
+  "installed_wind_capacity_by_season_mw": {
+    "2016-2017": 11794.83,
+    "2017-2018": 13508.81,
+    "2018-2019": 15067.53,
+    "2019-2020": 16458.66,
+    "2020-2021": 17548.15,
+    "2021-2022": 18831.69,
+    "2022-2023": 21054.08,
+    "2023-2024": 22687.3,
+    "2024-2025": 24491.73,
+    "2025-2026": 25789.5,
+    "2026-2027": 27000.0
+  },
+  "installed_solar_capacity_by_season_mw": {
+    "2016-2017": 6787.2,
+    "2017-2018": 7641.3,
+    "2018-2019": 8556.98,
+    "2019-2020": 9480.82,
+    "2020-2021": 10355.85,
+    "2021-2022": 13086.94,
+    "2022-2023": 16059.13,
+    "2023-2024": 19402.94,
+    "2024-2025": 24496.54,
+    "2025-2026": 30437.72,
+    "2026-2027": 35000.0
+  },
+  "cv_metrics": {
+    "overall": {
+      "n_samples": 2817.0,
+      "mae_mw": 1439.058,
+      "rmse_mw": 1905.046,
+      "r2": 0.969,
+      "bias_mw": -289.757,
+      "p90_threshold_mw": 62046.208,
+      "p90_n_samples": 282.0,
+      "p90_mae_mw": 1799.73,
+      "p90_rmse_mw": 2246.418,
+      "p90_bias_mw": -1192.41
+    },
+    "core_winter": {
+      "n_samples": 1166.0,
+      "mae_mw": 1656.643,
+      "rmse_mw": 2145.226,
+      "bias_mw": -337.986,
+      "r2": 0.951
+    },
+    "shoulder_months": {
+      "n_samples": 1172.0,
+      "mae_mw": 1392.065,
+      "rmse_mw": 1856.158,
+      "bias_mw": -282.289,
+      "r2": 0.883
+    },
+    "summer": {
+      "n_samples": 479.0,
+      "mae_mw": 1024.384,
+      "rmse_mw": 1308.085,
+      "bias_mw": -190.632,
+      "r2": 0.906
+    },
+    "saturdays_and_holidays": {
+      "n_samples": 550.0,
+      "mae_mw": 1336.443,
+      "rmse_mw": 1745.346,
+      "bias_mw": 31.581,
+      "r2": 0.97
+    },
+    "per_season": [
+      {
+        "season": "2017-2018",
+        "n_samples": 313,
+        "mae_mw": 1442.5,
+        "rmse_mw": 1911.6,
+        "bias_mw": -1090.2
+      },
+      {
+        "season": "2018-2019",
+        "n_samples": 313,
+        "mae_mw": 2212.3,
+        "rmse_mw": 2588.8,
+        "bias_mw": -2056.2
+      },
+      {
+        "season": "2019-2020",
+        "n_samples": 313,
+        "mae_mw": 1929.0,
+        "rmse_mw": 2693.2,
+        "bias_mw": 692.4
+      },
+      {
+        "season": "2020-2021",
+        "n_samples": 313,
+        "mae_mw": 1281.7,
+        "rmse_mw": 1642.3,
+        "bias_mw": -248.8
+      },
+      {
+        "season": "2021-2022",
+        "n_samples": 313,
+        "mae_mw": 1152.5,
+        "rmse_mw": 1551.9,
+        "bias_mw": -585.2
+      },
+      {
+        "season": "2022-2023",
+        "n_samples": 313,
+        "mae_mw": 1091.5,
+        "rmse_mw": 1402.0,
+        "bias_mw": 207.5
+      },
+      {
+        "season": "2023-2024",
+        "n_samples": 314,
+        "mae_mw": 1125.1,
+        "rmse_mw": 1407.5,
+        "bias_mw": 67.2
+      },
+      {
+        "season": "2024-2025",
+        "n_samples": 312,
+        "mae_mw": 1325.3,
+        "rmse_mw": 1649.0,
+        "bias_mw": 220.4
+      },
+      {
+        "season": "2025-2026",
+        "n_samples": 313,
+        "mae_mw": 1392.3,
+        "rmse_mw": 1812.1,
+        "bias_mw": 185.5
+      }
+    ]
+  },
+  "feature_ablation": [
+    {
+      "name": "Full-Year White V2 (23 features - active)",
+      "n_features": 23,
+      "mae_mw": 1439.1,
+      "rmse_mw": 1905.0,
+      "core_winter_rmse_mw": 2145.2,
+      "shoulder_rmse_mw": 1856.2,
+      "sat_hol_rmse_mw": 1745.3,
+      "delta_rmse_mw": 0.0,
+      "delta_shoulder_rmse_mw": 0.0
+    },
+    {
+      "name": "- Solar MW proxy (nat_solar_mw_proxy)",
+      "n_features": 22,
+      "mae_mw": 1484.2,
+      "rmse_mw": 1939.4,
+      "core_winter_rmse_mw": 2168.3,
+      "shoulder_rmse_mw": 1897.8,
+      "sat_hol_rmse_mw": 1717.7,
+      "delta_rmse_mw": 34.3,
+      "delta_shoulder_rmse_mw": 41.7
+    },
+    {
+      "name": "- All solar features (irradiance, capacity, proxy)",
+      "n_features": 20,
+      "mae_mw": 1557.6,
+      "rmse_mw": 2023.5,
+      "core_winter_rmse_mw": 2272.8,
+      "shoulder_rmse_mw": 1970.1,
+      "sat_hol_rmse_mw": 1858.7,
+      "delta_rmse_mw": 118.4,
+      "delta_shoulder_rmse_mw": 114.0
+    },
+    {
+      "name": "- Thermal inertia J-1..J-3 lags",
+      "n_features": 14,
+      "mae_mw": 1648.7,
+      "rmse_mw": 2220.7,
+      "core_winter_rmse_mw": 2573.8,
+      "shoulder_rmse_mw": 2129.1,
+      "sat_hol_rmse_mw": 2115.6,
+      "delta_rmse_mw": 315.6,
+      "delta_shoulder_rmse_mw": 273.0
+    },
+    {
+      "name": "- 6h-6h wind (nat_wind_6h6h_mean)",
+      "n_features": 22,
+      "mae_mw": 2401.4,
+      "rmse_mw": 3025.5,
+      "core_winter_rmse_mw": 3369.1,
+      "shoulder_rmse_mw": 2931.3,
+      "sat_hol_rmse_mw": 2979.2,
+      "delta_rmse_mw": 1120.4,
+      "delta_shoulder_rmse_mw": 1075.2
+    },
+    {
+      "name": "- Public holiday indicator (is_public_holiday)",
+      "n_features": 22,
+      "mae_mw": 1546.7,
+      "rmse_mw": 2074.3,
+      "core_winter_rmse_mw": 2280.4,
+      "shoulder_rmse_mw": 2056.8,
+      "sat_hol_rmse_mw": 2481.7,
+      "delta_rmse_mw": 169.2,
+      "delta_shoulder_rmse_mw": 200.6
+    },
+    {
+      "name": "- Structural capacities & trend",
+      "n_features": 19,
+      "mae_mw": 3601.5,
+      "rmse_mw": 4215.2,
+      "core_winter_rmse_mw": 4889.6,
+      "shoulder_rmse_mw": 3771.1,
+      "sat_hol_rmse_mw": 3825.2,
+      "delta_rmse_mw": 2310.1,
+      "delta_shoulder_rmse_mw": 1914.9
+    },
+    {
+      "name": "- Cyclical day_of_year",
+      "n_features": 22,
+      "mae_mw": 1605.3,
+      "rmse_mw": 2062.8,
+      "core_winter_rmse_mw": 2301.9,
+      "shoulder_rmse_mw": 1843.8,
+      "sat_hol_rmse_mw": 1881.1,
+      "delta_rmse_mw": 157.8,
+      "delta_shoulder_rmse_mw": -12.4
+    }
+  ],
+  "tuning_leaderboard_top5": [
+    {
+      "max_depth": 3,
+      "num_leaves": 8,
+      "learning_rate": 0.05,
+      "n_estimators": 450,
+      "min_child_samples": 25,
+      "reg_alpha": 5.0,
+      "reg_lambda": 1.0,
+      "colsample_bytree": 1.0,
+      "tail_weight": 1.5,
+      "mae_mw": 1439.1,
+      "rmse_mw": 1905.0,
+      "core_winter_rmse_mw": 2145.2,
+      "shoulder_rmse_mw": 1856.2,
+      "selection_score": 1962.4
+    },
+    {
+      "max_depth": 4,
+      "num_leaves": 6,
+      "learning_rate": 0.05,
+      "n_estimators": 350,
+      "min_child_samples": 15,
+      "reg_alpha": 0.5,
+      "reg_lambda": 5.0,
+      "colsample_bytree": 1.0,
+      "tail_weight": 1.5,
+      "mae_mw": 1443.4,
+      "rmse_mw": 1917.0,
+      "core_winter_rmse_mw": 2201.6,
+      "shoulder_rmse_mw": 1809.1,
+      "selection_score": 1970.0
+    },
+    {
+      "max_depth": 5,
+      "num_leaves": 6,
+      "learning_rate": 0.04,
+      "n_estimators": 450,
+      "min_child_samples": 25,
+      "reg_alpha": 1.0,
+      "reg_lambda": 1.0,
+      "colsample_bytree": 0.85,
+      "tail_weight": 1.0,
+      "mae_mw": 1442.0,
+      "rmse_mw": 1919.1,
+      "core_winter_rmse_mw": 2216.8,
+      "shoulder_rmse_mw": 1800.7,
+      "selection_score": 1972.9
+    },
+    {
+      "max_depth": 4,
+      "num_leaves": 8,
+      "learning_rate": 0.04,
+      "n_estimators": 450,
+      "min_child_samples": 15,
+      "reg_alpha": 0.5,
+      "reg_lambda": 5.0,
+      "colsample_bytree": 0.75,
+      "tail_weight": 1.0,
+      "mae_mw": 1447.0,
+      "rmse_mw": 1930.2,
+      "core_winter_rmse_mw": 2278.5,
+      "shoulder_rmse_mw": 1768.3,
+      "selection_score": 1986.1
+    },
+    {
+      "max_depth": 3,
+      "num_leaves": 8,
+      "learning_rate": 0.04,
+      "n_estimators": 350,
+      "min_child_samples": 25,
+      "reg_alpha": 1.0,
+      "reg_lambda": 1.0,
+      "colsample_bytree": 0.85,
+      "tail_weight": 1.5,
+      "mae_mw": 1481.1,
+      "rmse_mw": 1938.6,
+      "core_winter_rmse_mw": 2243.9,
+      "shoulder_rmse_mw": 1797.2,
+      "selection_score": 1987.8
+    }
+  ],
+  "onnx_parity": {
+    "output_name": "variable",
+    "output_type": "tensor(float)",
+    "n_rows": 2920,
+    "max_abs_err_mw": 0.0703125,
+    "mean_abs_err_mw": 0.01891922578215599
+  }
+}
