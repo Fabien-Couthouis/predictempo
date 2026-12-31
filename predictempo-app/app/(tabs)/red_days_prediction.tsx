@@ -20,9 +20,13 @@ type DisplayedDay = {
     isConfirmed: boolean; // official RTE color OR fixed by a deterministic Layer 0 rule
     color: TempoColor;
     riskLevel: RiskLevel;
+    probabilityBlue: number | null;
+    probabilityWhite: number | null;
     probabilityRed: number | null;
     predictedPeakMw: number | null;
+    predictedMean6h6hMw: number | null;
     adjustedThresholdMw: number | null;
+    whiteThresholdMw: number | null;
     reasonLabel: string | null;
 };
 
@@ -36,14 +40,35 @@ const WEEKDAYS_FR = [
     'Dimanche',
 ] as const;
 
-function getTodayProbabilityRed(todayColor: TempoColor): number | null {
-    if (todayColor === TempoColor.RED) {
-        return 1.0;
+function getTodayProbabilities(todayColor: TempoColor): {
+    blue: number | null;
+    white: number | null;
+    red: number | null;
+} {
+    switch (todayColor) {
+        case TempoColor.BLUE:
+            return { blue: 1.0, white: 0.0, red: 0.0 };
+        case TempoColor.WHITE:
+            return { blue: 0.0, white: 1.0, red: 0.0 };
+        case TempoColor.RED:
+            return { blue: 0.0, white: 0.0, red: 1.0 };
+        default:
+            return { blue: null, white: null, red: null };
     }
-    if (todayColor === TempoColor.BLUE || todayColor === TempoColor.WHITE) {
-        return 0.0;
+}
+
+function roundPercentagesTo100(pBlue: number, pWhite: number, pRed: number): [number, number, number] {
+    const raw = [pBlue * 100, pWhite * 100, pRed * 100];
+    const floors = raw.map((v) => Math.floor(v));
+    let remainder = 100 - (floors[0] + floors[1] + floors[2]);
+    const order = [0, 1, 2].sort((a, b) => (raw[b] - floors[b]) - (raw[a] - floors[a]));
+    let idx = 0;
+    while (remainder > 0 && idx < 3) {
+        floors[order[idx]] += 1;
+        remainder -= 1;
+        idx += 1;
     }
-    return null;
+    return [floors[0], floors[1], floors[2]];
 }
 
 function formatGwFr(mw: number): string {
@@ -58,7 +83,7 @@ type CardAppearance = {
 };
 
 function getCardAppearance(day: DisplayedDay): CardAppearance {
-    if (day.riskLevel === 'official') {
+    if (day.isConfirmed) {
         switch (day.color) {
             case TempoColor.RED:
                 return {
@@ -84,6 +109,15 @@ function getCardAppearance(day: DisplayedDay): CardAppearance {
         }
     }
 
+    if (day.isToday) {
+        return {
+            cardStyle: styles.officialWhiteSquare,
+            textStyle: styles.textOfficialDark,
+            subtextStyle: styles.subtextDark,
+            iconColor: '#2563eb',
+        };
+    }
+
     switch (day.riskLevel) {
         case 'high':
             return {
@@ -100,11 +134,19 @@ function getCardAppearance(day: DisplayedDay): CardAppearance {
                 iconColor: '#7f1d1d',
             };
         default:
+            if (day.color === TempoColor.WHITE) {
+                return {
+                    cardStyle: styles.officialWhiteSquare,
+                    textStyle: styles.textOfficialDark,
+                    subtextStyle: styles.subtextDark,
+                    iconColor: '#2563eb',
+                };
+            }
             return {
-                cardStyle: styles.lowRiskSquare,
-                textStyle: styles.textLowRisk,
-                subtextStyle: styles.subtextLowRisk,
-                iconColor: '#14532d',
+                cardStyle: styles.blueDaySquare,
+                textStyle: styles.textOfficialDark,
+                subtextStyle: styles.subtextDark,
+                iconColor: '#0f172a',
             };
     }
 }
@@ -123,31 +165,43 @@ const RedDaysWidget = () => {
         try {
             const bundle = await predictRedDays();
             const isTodayKnown = bundle.todayColor !== TempoColor.UNKNOWN;
+            const todayProbs = getTodayProbabilities(bundle.todayColor);
             const todayEntry: DisplayedDay = {
                 name: "Aujourd'hui",
                 isToday: true,
                 isConfirmed: isTodayKnown,
                 color: bundle.todayColor,
                 riskLevel: 'official',
-                probabilityRed: getTodayProbabilityRed(bundle.todayColor),
+                probabilityBlue: todayProbs.blue,
+                probabilityWhite: todayProbs.white,
+                probabilityRed: todayProbs.red,
                 predictedPeakMw: null,
+                predictedMean6h6hMw: null,
                 adjustedThresholdMw: null,
-                reasonLabel: isTodayKnown ? 'Couleur officielle RTE' : 'Couleur du jour indisponible',
+                whiteThresholdMw: null,
+                reasonLabel: isTodayKnown
+                    ? 'Couleur officielle RTE'
+                    : 'Couleur du jour indisponible',
             };
 
-            const forecastEntries: DisplayedDay[] = bundle.predictions.map((pred) => ({
-                name: WEEKDAYS_FR[getDayOfWeek(pred.date)],
-                isToday: false,
-                isConfirmed: pred.isOfficial || pred.isDeterministicLayer0,
-                color: pred.color,
-                riskLevel: pred.riskLevel,
-                probabilityRed: pred.probabilityRed,
-                predictedPeakMw:
-                    pred.isOfficial || pred.isDeterministicLayer0 ? null : pred.predictedPeakMw,
-                adjustedThresholdMw:
-                    pred.isOfficial || pred.isDeterministicLayer0 ? null : pred.adjustedThresholdMw,
-                reasonLabel: pred.reasonLabel,
-            }));
+            const forecastEntries: DisplayedDay[] = bundle.predictions.map((pred) => {
+                const isCertain = pred.isOfficial || pred.isDeterministicLayer0;
+                return {
+                    name: WEEKDAYS_FR[getDayOfWeek(pred.date)],
+                    isToday: false,
+                    isConfirmed: isCertain,
+                    color: pred.color,
+                    riskLevel: pred.riskLevel,
+                    probabilityBlue: pred.probabilityBlue,
+                    probabilityWhite: pred.probabilityWhite,
+                    probabilityRed: pred.probabilityRed,
+                    predictedPeakMw: isCertain ? null : pred.predictedPeakMw,
+                    predictedMean6h6hMw: isCertain ? null : pred.predictedMean6h6hMw,
+                    adjustedThresholdMw: isCertain ? null : pred.adjustedThresholdMw,
+                    whiteThresholdMw: isCertain ? null : pred.whiteThresholdMw,
+                    reasonLabel: pred.reasonLabel,
+                };
+            });
 
             setDays([todayEntry, ...forecastEntries]);
         } catch (error) {
@@ -175,13 +229,13 @@ const RedDaysWidget = () => {
             contentContainerStyle={styles.container}
             bounces={false}
         >
-            <Text style={styles.header}>Les Jours Rouges</Text>
+            <Text style={styles.header}>PredicTempo</Text>
             <Image source={iconPath} style={styles.topIcon} />
 
             {loading ? (
                 <View style={styles.statusContainer}>
                     <ActivityIndicator size="large" color="#333" testID="loading-indicator" />
-                    <Text style={styles.statusText}>Calcul des prévisions V2...</Text>
+                    <Text style={styles.statusText}>Calcul des prévisions...</Text>
                 </View>
             ) : errorMessage ? (
                 <View style={styles.statusContainer}>
@@ -199,20 +253,44 @@ const RedDaysWidget = () => {
                         const { cardStyle, textStyle, subtextStyle, iconColor } =
                             getCardAppearance(day);
 
-                        const probPercent =
-                            day.probabilityRed === null
-                                ? '--'
-                                : `${(day.probabilityRed * 100).toFixed(1)}%`;
+                        const showProbBar =
+                            isExpanded &&
+                            !day.isConfirmed &&
+                            day.probabilityBlue !== null &&
+                            day.probabilityWhite !== null &&
+                            day.probabilityRed !== null;
+
+                        const [pctBlue, pctWhite, pctRed] = showProbBar
+                            ? roundPercentagesTo100(
+                                  day.probabilityBlue!,
+                                  day.probabilityWhite!,
+                                  day.probabilityRed!
+                              )
+                            : [0, 0, 0];
 
                         let detailLine: string | null = null;
                         if (isExpanded) {
                             if (day.reasonLabel) {
                                 detailLine = day.reasonLabel;
-                            } else if (day.predictedPeakMw !== null) {
-                                detailLine =
-                                    day.adjustedThresholdMw !== null
-                                        ? `Pic prévu : ${formatGwFr(day.predictedPeakMw)} · Seuil ~${formatGwFr(day.adjustedThresholdMw)}`
-                                        : `Pic prévu : ${formatGwFr(day.predictedPeakMw)}`;
+                            } else if (
+                                day.predictedPeakMw !== null &&
+                                day.adjustedThresholdMw !== null &&
+                                day.predictedMean6h6hMw !== null &&
+                                day.whiteThresholdMw !== null
+                            ) {
+                                detailLine = `Pic ${formatGwFr(day.predictedPeakMw)}/${formatGwFr(day.adjustedThresholdMw)} · Moy ${formatGwFr(day.predictedMean6h6hMw)}/${formatGwFr(day.whiteThresholdMw)}`;
+                            } else if (
+                                day.predictedPeakMw !== null &&
+                                day.adjustedThresholdMw !== null
+                            ) {
+                                detailLine = `Pic prévu : ${formatGwFr(day.predictedPeakMw)} · Seuil ~${formatGwFr(day.adjustedThresholdMw)}`;
+                            } else if (
+                                day.predictedMean6h6hMw !== null &&
+                                day.whiteThresholdMw !== null
+                            ) {
+                                detailLine = `Moy. 6h-6h : ${formatGwFr(day.predictedMean6h6hMw)} · Seuil ~${formatGwFr(day.whiteThresholdMw)}`;
+                            } else if (day.predictedMean6h6hMw !== null) {
+                                detailLine = `Moy. 6h-6h : ${formatGwFr(day.predictedMean6h6hMw)}`;
                             }
                         }
 
@@ -232,11 +310,7 @@ const RedDaysWidget = () => {
                                     ]}
                                 >
                                     <View style={styles.cardHeaderRow}>
-                                        <Text style={[styles.dayText, textStyle]}>
-                                            {isExpanded
-                                                ? `${day.name} · ${probPercent}`
-                                                : day.name}
-                                        </Text>
+                                        <Text style={[styles.dayText, textStyle]}>{day.name}</Text>
                                         {day.isConfirmed && (
                                             <Ionicons
                                                 name="checkmark-circle"
@@ -248,6 +322,46 @@ const RedDaysWidget = () => {
                                             />
                                         )}
                                     </View>
+
+                                    {showProbBar && (
+                                        <View style={styles.probSection}>
+                                            <View
+                                                testID={`prob-bar-${index}`}
+                                                style={styles.probBarContainer}
+                                            >
+                                                {pctBlue > 0 && (
+                                                    <View
+                                                        style={[
+                                                            styles.probSegmentBlue,
+                                                            { flex: pctBlue },
+                                                        ]}
+                                                    />
+                                                )}
+                                                {pctWhite > 0 && (
+                                                    <View
+                                                        style={[
+                                                            styles.probSegmentWhite,
+                                                            { flex: pctWhite },
+                                                        ]}
+                                                    />
+                                                )}
+                                                {pctRed > 0 && (
+                                                    <View
+                                                        style={[
+                                                            styles.probSegmentRed,
+                                                            { flex: pctRed },
+                                                        ]}
+                                                    />
+                                                )}
+                                            </View>
+                                            <Text
+                                                testID={`prob-labels-${index}`}
+                                                style={[styles.probLabelText, subtextStyle]}
+                                            >
+                                                {`Bleu ${pctBlue}% · Blanc ${pctWhite}% · Rouge ${pctRed}%`}
+                                            </Text>
+                                        </View>
+                                    )}
 
                                     {isExpanded && detailLine && (
                                         <Text
@@ -336,11 +450,6 @@ const styles = StyleSheet.create({
         borderWidth: 1,
         borderColor: '#d8dde6',
     },
-    lowRiskSquare: {
-        backgroundColor: '#c8f2c2',
-        borderWidth: 1,
-        borderColor: '#86d97e',
-    },
     moderateRiskSquare: {
         backgroundColor: '#fde2e4',
         borderWidth: 1,
@@ -372,14 +481,44 @@ const styles = StyleSheet.create({
     textOfficialDark: {
         color: '#0f172a',
     },
-    textLowRisk: {
-        color: '#14532d',
-    },
     textModerate: {
         color: '#7f1d1d',
     },
     textLight: {
         color: '#FFFFFF',
+    },
+    probSection: {
+        width: '100%',
+        marginTop: 6,
+        alignItems: 'center',
+    },
+    probBarContainer: {
+        width: '100%',
+        height: 8,
+        borderRadius: 4,
+        overflow: 'hidden',
+        flexDirection: 'row',
+        borderWidth: 1,
+        borderColor: '#cbd5e1',
+        backgroundColor: '#e2e8f0',
+    },
+    probSegmentBlue: {
+        height: '100%',
+        backgroundColor: '#2563eb',
+    },
+    probSegmentWhite: {
+        height: '100%',
+        backgroundColor: '#FFFFFF',
+    },
+    probSegmentRed: {
+        height: '100%',
+        backgroundColor: '#dc2626',
+    },
+    probLabelText: {
+        marginTop: 4,
+        fontSize: 11,
+        fontWeight: '700',
+        textAlign: 'center',
     },
     detailText: {
         marginTop: 4,
@@ -389,9 +528,6 @@ const styles = StyleSheet.create({
     },
     subtextDark: {
         color: '#4b5563',
-    },
-    subtextLowRisk: {
-        color: '#166534',
     },
     subtextModerate: {
         color: '#991b1b',

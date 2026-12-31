@@ -3,11 +3,16 @@ import path from 'path';
 import {
     KnownTempoColor,
     Mulberry32,
+    TempoColorDecisionReason,
+    computeSeuilBlanc,
     evaluateSingleDayRte2026,
     formatDeterministicReasonFr,
+    formatTempoColorReasonFr,
     nextStandardNormal,
     simulateRedDayProbabilities,
+    simulateTempoColorProbabilities,
 } from '../tempoDecisionEngine';
+import bundledThresholds from '../../assets/config/thresholds_2026_2027.json';
 
 interface GoldenVectorFile {
     version: string;
@@ -35,6 +40,36 @@ interface GoldenVectorFile {
             dates: string[];
             probabilities: number[];
             adjusted_thresholds_mw: (number | null)[];
+        };
+    }[];
+    bivariate_cases: {
+        id: string;
+        description: string;
+        input: {
+            reference_date: string;
+            season_red_stock: number;
+            season_white_stock: number;
+            consecutive_red_days: number;
+            known_tomorrow_color: KnownTempoColor;
+            predicted_peaks_mw: number[];
+            predicted_means_6h6h_mw: number[];
+            sigma_peak_by_horizon: number[];
+            sigma_mean_by_horizon: number[];
+            rho_peak: number;
+            rho_mean: number;
+            rho_peak_mean: number;
+            n_trajectories: number;
+            seed: number;
+        };
+        expected: {
+            dates: string[];
+            probabilities_blue: number[];
+            probabilities_white: number[];
+            probabilities_red: number[];
+            adjusted_red_thresholds_mw: (number | null)[];
+            white_thresholds_mw: (number | null)[];
+            deterministic_layer0: boolean[];
+            decision_reasons: TempoColorDecisionReason[];
         };
     }[];
 }
@@ -234,6 +269,65 @@ describe('tempoDecisionEngine', () => {
         expect(formatDeterministicReasonFr('2027-01-18', 'official_known')).toBe(
             'Couleur officielle RTE'
         );
+    });
+
+    it('matches all bivariate 3-color mc_golden_vectors.json cases within 1e-6', () => {
+        expect(golden.bivariate_cases.length).toBeGreaterThanOrEqual(9);
+
+        for (const c of golden.bivariate_cases) {
+            const res = simulateTempoColorProbabilities({
+                referenceDate: c.input.reference_date,
+                predictedPeaksMw: c.input.predicted_peaks_mw,
+                predictedMeans6h6hMw: c.input.predicted_means_6h6h_mw,
+                seasonRedStock: c.input.season_red_stock,
+                seasonWhiteStock: c.input.season_white_stock,
+                consecutiveRedDays: c.input.consecutive_red_days,
+                sigmaPeakByHorizon: c.input.sigma_peak_by_horizon,
+                sigmaMeanByHorizon: c.input.sigma_mean_by_horizon,
+                rhoPeak: c.input.rho_peak,
+                rhoMean: c.input.rho_mean,
+                rhoPeakMean: c.input.rho_peak_mean,
+                nTrajectories: c.input.n_trajectories,
+                seed: c.input.seed,
+                knownTomorrowColor: c.input.known_tomorrow_color,
+            });
+
+            expect(res.dates).toEqual(c.expected.dates);
+            expect(res.adjustedRedThresholdsMw).toEqual(c.expected.adjusted_red_thresholds_mw);
+            expect(res.whiteThresholdsMw).toEqual(c.expected.white_thresholds_mw);
+            expect(res.deterministicLayer0).toEqual(c.expected.deterministic_layer0);
+            expect(res.decisionReasons).toEqual(c.expected.decision_reasons);
+
+            for (let i = 0; i < c.expected.dates.length; i++) {
+                expect(
+                    Math.abs(res.probabilitiesBlue[i] - c.expected.probabilities_blue[i])
+                ).toBeLessThanOrEqual(golden.tolerance);
+                expect(
+                    Math.abs(res.probabilitiesWhite[i] - c.expected.probabilities_white[i])
+                ).toBeLessThanOrEqual(golden.tolerance);
+                expect(
+                    Math.abs(res.probabilitiesRed[i] - c.expected.probabilities_red[i])
+                ).toBeLessThanOrEqual(golden.tolerance);
+                expect(
+                    res.probabilitiesBlue[i] + res.probabilitiesWhite[i] + res.probabilitiesRed[i]
+                ).toBeCloseTo(1.0, 12);
+            }
+        }
+    });
+
+    it('evaluates computeSeuilBlanc and formatTempoColorReasonFr accurately', () => {
+        expect(computeSeuilBlanc(bundledThresholds as any, '2026-11-15', 63)).toBe(51375);
+        expect(computeSeuilBlanc(bundledThresholds as any, '2026-11-15', 62)).toBe(51750);
+        expect(computeSeuilBlanc(bundledThresholds as any, '2026-11-15', 0)).toBe(999999);
+        expect(() => computeSeuilBlanc(bundledThresholds as any, '2026-11-15', 66)).toThrow();
+
+        expect(formatTempoColorReasonFr('monte_carlo')).toBeNull();
+        expect(formatTempoColorReasonFr('official_known')).toBe('Couleur officielle RTE');
+        expect(formatTempoColorReasonFr('sunday_blue')).toBe('Dimanche (toujours bleu)');
+        expect(formatTempoColorReasonFr('white_quota_exhausted')).toBe('Quota blanc 43/43 atteint');
+        expect(formatTempoColorReasonFr('combined_quota_exhausted')).toBe('Quota combiné 65/65 atteint');
+        expect(formatTempoColorReasonFr('forced_white_clearing')).toBe('Apurement forcé de fin de saison');
+        expect(formatTempoColorReasonFr('forced_monthly_clearing')).toBe('Apurement forcé de fin de mois');
     });
 });
 

@@ -4,7 +4,8 @@
   "source_documents": [
     "note_design_pp_new-mkp_vpublication-2026-09-16.pdf",
     "methode_selection_couleurtempo_2026-11-18.pdf",
-    "261021_2026-189_algorithme_de_tirage_jours_Tempo.pdf"
+    "261021_2026-189_algorithme_de_tirage_jours_Tempo.pdf",
+    "tableauseuils_tempoblanc_2627.xlsx"
   ],
   "annual_quota": 22,
   "max_consecutive_red_days": 5,
@@ -4003,5 +4004,15 @@
       "21": 1000.0,
       "22": 999999.0
     }
+  },
+  "white_thresholds": {
+    "source_workbook": "tableauseuils_tempoblanc_2627.xlsx",
+    "annual_quota": 43,
+    "combined_quota": 65,
+    "season_start_mm_dd": "09-01",
+    "excluded_weekday": 6,
+    "coeff_a_mw": 92100.0,
+    "coeff_b_mw_per_day": 225.0,
+    "coeff_c_mw_per_stock": 375.0
   }
 }

@@ -15,6 +15,7 @@ const TOMORROW_API_URL = `${API_BASE_URL}/jourTempo/tomorrow`;
 const UNKNOWN_PRE_PUB_TTL_MS = 15 * 60 * 1000;
 const DEFAULT_TTL_MS = 2 * 60 * 60 * 1000;
 const ANNUAL_RED_QUOTA = 22;
+const ANNUAL_WHITE_QUOTA = 43;
 
 export enum TempoColor {
     UNKNOWN = 0,
@@ -44,6 +45,7 @@ export interface TempoSeasonState {
     todayColor: TempoColor;
     tomorrowColor: TempoColor;
     seasonRedDaysCount: number;
+    seasonWhiteDaysCount: number;
     monthRedDaysCount: number;
     consecutiveRedDays: number;
 }
@@ -85,6 +87,7 @@ export function deriveTempoSeasonState(
 
     const season = getWinterSeason(referenceDate);
     const seasonStartYear = getWinterStartYear(referenceDate);
+    const seasonStart: IsoDate = `${seasonStartYear}-09-01`;
     const winterStart: IsoDate = `${seasonStartYear}-11-01`;
     const monthPrefix = referenceDate.slice(0, 7);
     const tomorrowDate = addDaysIso(referenceDate, 1);
@@ -93,9 +96,16 @@ export function deriveTempoSeasonState(
     const tomorrowColor = colorByDate.get(tomorrowDate) ?? TempoColor.UNKNOWN;
 
     let seasonRedDaysCount = 0;
+    let seasonWhiteDaysCount = 0;
     let monthRedDaysCount = 0;
 
     for (const [dateStr, color] of colorByDate.entries()) {
+        if (color === TempoColor.WHITE) {
+            if (dateStr >= seasonStart && dateStr <= referenceDate) {
+                seasonWhiteDaysCount += 1;
+            }
+            continue;
+        }
         if (color !== TempoColor.RED) {
             continue;
         }
@@ -120,6 +130,7 @@ export function deriveTempoSeasonState(
         todayColor,
         tomorrowColor,
         seasonRedDaysCount,
+        seasonWhiteDaysCount,
         monthRedDaysCount,
         consecutiveRedDays,
     };
@@ -199,6 +210,15 @@ async function fetchFallbackSeasonState(
     }
 
     const seasonRedDaysCount = Math.min(ANNUAL_RED_QUOTA, Math.max(0, Math.round(rawRedCount)));
+
+    let rawWhiteCount = 0;
+    if (typeof statsJson.joursBlancsConsommes === 'number' && Number.isFinite(statsJson.joursBlancsConsommes)) {
+        rawWhiteCount = statsJson.joursBlancsConsommes;
+    } else if (typeof statsJson.joursBlancsRestants === 'number' && Number.isFinite(statsJson.joursBlancsRestants)) {
+        rawWhiteCount = ANNUAL_WHITE_QUOTA - statsJson.joursBlancsRestants;
+    }
+    const seasonWhiteDaysCount = Math.min(ANNUAL_WHITE_QUOTA, Math.max(0, Math.round(rawWhiteCount)));
+
     const todayColor = toTempoColor(todayJson?.codeJour);
     const tomorrowColor = toTempoColor(tomorrowJson?.codeJour);
 
@@ -208,6 +228,7 @@ async function fetchFallbackSeasonState(
         todayColor,
         tomorrowColor,
         seasonRedDaysCount,
+        seasonWhiteDaysCount,
         monthRedDaysCount: 0,
         consecutiveRedDays: todayColor === TempoColor.RED ? 1 : 0,
     };

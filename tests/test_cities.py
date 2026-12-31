@@ -19,6 +19,8 @@ def test_cities_registry_valid_and_has_11_cities() -> None:
     assert sum(1 for c in cities if c.v1_active) == 9
     assert sum(c.load_weight for c in cities) == pytest.approx(1.0)
     assert sum(c.wind_weight for c in cities) == pytest.approx(1.0)
+    assert sum(c.solar_weight for c in cities) == pytest.approx(1.0)
+    assert all(c.solar_weight > 0.0 for c in cities)
 
 
 def test_cities_coordinates_match_mobile_app_for_shared_cities() -> None:
@@ -40,3 +42,18 @@ def test_validate_cities_rejects_out_of_bounds_or_bad_weights() -> None:
     bad_weight["cities"][0]["wind_weight"] = 0.99
     with pytest.raises(ValueError, match="wind_weight"):
         validate_cities_payload(bad_weight)
+
+    bad_solar_sum = copy.deepcopy(base)
+    bad_solar_sum["cities"][0]["solar_weight"] = 0.99
+    with pytest.raises(ValueError, match="solar_weight"):
+        validate_cities_payload(bad_solar_sum)
+
+    bad_solar_nonpos = copy.deepcopy(base)
+    bad_solar_nonpos["cities"][0]["solar_weight"] = 0.0
+    with pytest.raises(ValueError, match="solar_weight"):
+        validate_cities_payload(bad_solar_nonpos)
+
+    missing_solar = copy.deepcopy(base)
+    del missing_solar["cities"][0]["solar_weight"]
+    with pytest.raises(ValueError, match="solar_weight"):
+        validate_cities_payload(missing_solar)

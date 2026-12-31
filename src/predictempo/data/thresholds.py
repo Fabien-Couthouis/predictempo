@@ -15,7 +15,12 @@ from typing import Any
 import numpy as np
 import openpyxl
 
-from predictempo.data.calendar_fr import is_eligible_red_day
+from predictempo.data.calendar_fr import (
+    count_remaining_non_sundays_in_season,
+    get_tempo_day_index,
+    is_eligible_red_day,
+    is_eligible_white_day,
+)
 from predictempo.data.download_rte_thresholds import DEFAULT_RTE_RAW_DIR
 from predictempo.data.paths import REFERENCE_DIR
 
@@ -23,6 +28,25 @@ DEFAULT_THRESHOLDS_PATH = REFERENCE_DIR / "thresholds_2026_2027.json"
 
 ANNUAL_QUOTA = 22
 MAX_CONSECUTIVE_RED_DAYS = 5
+WHITE_ANNUAL_QUOTA = 43
+COMBINED_WHITE_RED_QUOTA = 65
+WHITE_COEFF_A_MW = 92100.0
+WHITE_COEFF_B_MW_PER_DAY = 225.0
+WHITE_COEFF_C_MW_PER_STOCK = 375.0
+WHITE_EXCLUDED_WEEKDAY = 6
+WHITE_SEASON_START_MM_DD = "09-01"
+WHITE_WORKBOOK_FILENAME = "tableauseuils_tempoblanc_2627.xlsx"
+
+DEFAULT_WHITE_THRESHOLDS_DICT: dict[str, Any] = {
+    "source_workbook": WHITE_WORKBOOK_FILENAME,
+    "annual_quota": WHITE_ANNUAL_QUOTA,
+    "combined_quota": COMBINED_WHITE_RED_QUOTA,
+    "season_start_mm_dd": WHITE_SEASON_START_MM_DD,
+    "excluded_weekday": WHITE_EXCLUDED_WEEKDAY,
+    "coeff_a_mw": WHITE_COEFF_A_MW,
+    "coeff_b_mw_per_day": WHITE_COEFF_B_MW_PER_DAY,
+    "coeff_c_mw_per_stock": WHITE_COEFF_C_MW_PER_STOCK,
+}
 EXCLUDED_MM_DD = ["12-24", "12-31"]
 MONTHLY_CUMULATIVE_TUNNELS: dict[str, list[int]] = {
     "11": [0, 3],
@@ -58,6 +82,20 @@ VIDAGE_THRESHOLD_MW = 1000.0
 
 
 @dataclass(frozen=True)
+class WhiteThresholds:
+    """Validated RTE 2026-2027 White-day linear threshold parameters."""
+
+    source_workbook: str
+    annual_quota: int
+    combined_quota: int
+    season_start_mm_dd: str
+    excluded_weekday: int
+    coeff_a_mw: float
+    coeff_b_mw_per_day: float
+    coeff_c_mw_per_stock: float
+
+
+@dataclass(frozen=True)
 class RteThresholds:
     """Loaded and validated RTE 2026-2027 threshold configuration."""
 
@@ -70,6 +108,7 @@ class RteThresholds:
     spring_params: dict[str, float]
     j2_margin_multiplier: float
     base_thresholds_mw: dict[str, dict[str, float]]
+    white_thresholds: WhiteThresholds
     raw: dict[str, Any]
 
 
@@ -158,11 +197,53 @@ def validate_thresholds(data: dict[str, Any]) -> None:
             if not isinstance(mw, (int, float)) or not math.isfinite(mw) or mw <= 0.0:
                 raise ValueError(f"base_thresholds_mw[{mm_dd!r}][{stock_key!r}] must be > 0 and finite, got {mw!r}")
 
+    wt = data.get("white_thresholds")
+    if not isinstance(wt, dict):
+        raise ValueError("white_thresholds must be an object")
+    wb_name = wt.get("source_workbook")
+    if not isinstance(wb_name, str) or not wb_name.strip():
+        raise ValueError(f"white_thresholds.source_workbook must be a non-empty string, got {wb_name!r}")
+    w_quota = wt.get("annual_quota")
+    if not isinstance(w_quota, int) or isinstance(w_quota, bool) or w_quota != WHITE_ANNUAL_QUOTA:
+        raise ValueError(f"white_thresholds.annual_quota must be {WHITE_ANNUAL_QUOTA}, got {w_quota!r}")
+    c_quota = wt.get("combined_quota")
+    if (
+        not isinstance(c_quota, int)
+        or isinstance(c_quota, bool)
+        or c_quota != COMBINED_WHITE_RED_QUOTA
+        or c_quota != w_quota + ANNUAL_QUOTA
+    ):
+        raise ValueError(
+            f"white_thresholds.combined_quota must be {COMBINED_WHITE_RED_QUOTA}, got {c_quota!r}"
+        )
+    if wt.get("season_start_mm_dd") != WHITE_SEASON_START_MM_DD:
+        raise ValueError(
+            f"white_thresholds.season_start_mm_dd must be {WHITE_SEASON_START_MM_DD!r}, got {wt.get('season_start_mm_dd')!r}"
+        )
+    ex_wd = wt.get("excluded_weekday")
+    if not isinstance(ex_wd, int) or isinstance(ex_wd, bool) or ex_wd != WHITE_EXCLUDED_WEEKDAY:
+        raise ValueError(f"white_thresholds.excluded_weekday must be {WHITE_EXCLUDED_WEEKDAY}, got {ex_wd!r}")
+    for key in ("coeff_a_mw", "coeff_b_mw_per_day", "coeff_c_mw_per_stock"):
+        val = wt.get(key)
+        if not isinstance(val, (int, float)) or isinstance(val, bool) or not math.isfinite(val) or val <= 0.0:
+            raise ValueError(f"white_thresholds.{key} must be > 0 and finite, got {val!r}")
+
 
 def load_thresholds(path: Path | str = DEFAULT_THRESHOLDS_PATH) -> RteThresholds:
     """Load and validate RTE 2026-2027 threshold JSON."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     validate_thresholds(data)
+    wt_raw = data["white_thresholds"]
+    white_thresholds = WhiteThresholds(
+        source_workbook=str(wt_raw["source_workbook"]),
+        annual_quota=int(wt_raw["annual_quota"]),
+        combined_quota=int(wt_raw["combined_quota"]),
+        season_start_mm_dd=str(wt_raw["season_start_mm_dd"]),
+        excluded_weekday=int(wt_raw["excluded_weekday"]),
+        coeff_a_mw=float(wt_raw["coeff_a_mw"]),
+        coeff_b_mw_per_day=float(wt_raw["coeff_b_mw_per_day"]),
+        coeff_c_mw_per_stock=float(wt_raw["coeff_c_mw_per_stock"]),
+    )
     return RteThresholds(
         season=str(data["season"]),
         annual_quota=int(data["annual_quota"]),
@@ -179,6 +260,7 @@ def load_thresholds(path: Path | str = DEFAULT_THRESHOLDS_PATH) -> RteThresholds
             mm_dd: {s: float(mw) for s, mw in row.items()}
             for mm_dd, row in data["base_thresholds_mw"].items()
         },
+        white_thresholds=white_thresholds,
         raw=data,
     )
 
@@ -209,6 +291,117 @@ def compute_seuil_ajuste(
     mult = 1.0 + lam1 * delta_s + lam2 * sign * (delta_s ** 2)
     mult = max(thresholds.spring_params["min_multiplier"], min(thresholds.spring_params["max_multiplier"], mult))
     return float(base_mw * mult)
+
+
+def compute_seuil_blanc(
+    thresholds: RteThresholds | WhiteThresholds,
+    day_or_index: date | str | int,
+    remaining_combined_stock: int,
+) -> float:
+    """Evaluate RTE 2026-2027 White-day linear threshold `A - B * j - C * s_rem`."""
+    wt = thresholds.white_thresholds if isinstance(thresholds, RteThresholds) else thresholds
+    if not (0 <= remaining_combined_stock <= wt.combined_quota):
+        raise ValueError(
+            f"remaining_combined_stock must be in 0..{wt.combined_quota}, got {remaining_combined_stock}"
+        )
+    if remaining_combined_stock == 0:
+        return IMPOSSIBLE_THRESHOLD_MW
+    j = day_or_index if isinstance(day_or_index, int) else get_tempo_day_index(day_or_index)
+    return float(wt.coeff_a_mw - wt.coeff_b_mw_per_day * j - wt.coeff_c_mw_per_stock * remaining_combined_stock)
+
+
+def validate_white_thresholds_against_xlsx(
+    white_cfg: dict[str, Any] | WhiteThresholds,
+    xlsx_path: Path | str,
+) -> dict[str, int]:
+    """Validate linear White threshold parameters against every cell of `tableauseuils_tempoblanc_2627.xlsx`."""
+    if isinstance(white_cfg, WhiteThresholds):
+        a = white_cfg.coeff_a_mw
+        b = white_cfg.coeff_b_mw_per_day
+        c = white_cfg.coeff_c_mw_per_stock
+        combined_quota = white_cfg.combined_quota
+    else:
+        a = float(white_cfg["coeff_a_mw"])
+        b = float(white_cfg["coeff_b_mw_per_day"])
+        c = float(white_cfg["coeff_c_mw_per_stock"])
+        combined_quota = int(white_cfg["combined_quota"])
+
+    wb = openpyxl.load_workbook(xlsx_path, data_only=True)
+    if "coefficients_seuils" in wb.sheetnames:
+        ws_coeff = wb["coefficients_seuils"]
+        coeff_map: dict[str, float] = {}
+        for row in ws_coeff.iter_rows(min_row=2, values_only=True):
+            if row[0] is not None and row[1] is not None:
+                coeff_map[str(row[0]).strip()] = float(row[1])
+        if coeff_map.get("A") != a or coeff_map.get("B") != b or coeff_map.get("C") != c:
+            raise ValueError(
+                f"coefficients_seuils mismatch: workbook={coeff_map}, config=({a}, {b}, {c})"
+            )
+
+    ws = wb["TableauSeuilsBlanc"] if "TableauSeuilsBlanc" in wb.sheetnames else wb.active
+    rows = list(ws.iter_rows(values_only=True))
+    if len(rows) != 366:
+        raise ValueError(f"Expected 366 rows (1 header + 365 dates) in {xlsx_path}, got {len(rows)}")
+
+    header = [str(col).strip() if col is not None else "" for col in rows[0]]
+    stock_cols: list[tuple[int, int]] = []
+    for col_idx, name in enumerate(header[1:], start=1):
+        if not name.lower().startswith("stock_"):
+            raise ValueError(f"Unexpected column header {name!r} in {xlsx_path}")
+        stock_cols.append((col_idx, int(name.split("_", 1)[1])))
+    if len(stock_cols) != combined_quota:
+        raise ValueError(f"Expected {combined_quota} stock columns, got {len(stock_cols)}")
+
+    numeric_checked = 0
+    vidage_checked = 0
+    impossible_checked = 0
+    elapsed_non_sundays = 0
+
+    for row in rows[1:]:
+        raw_date = row[0]
+        d = raw_date.date() if hasattr(raw_date, "date") else date.fromisoformat(str(raw_date)[:10])
+        j = get_tempo_day_index(d)
+        eligible = is_eligible_white_day(d)
+        rem_ns = count_remaining_non_sundays_in_season(d, inclusive=True)
+
+        for col_idx, s_rem in stock_cols:
+            val = row[col_idx]
+            if isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val):
+                if not eligible:
+                    raise ValueError(f"Numeric threshold on ineligible Sunday {d} stock_{s_rem}: {val}")
+                expected = a - b * j - c * s_rem
+                if not math.isclose(float(val), expected, abs_tol=1e-6):
+                    raise ValueError(
+                        f"White threshold mismatch on {d} (j={j}) stock_{s_rem}: "
+                        f"xlsx={val}, formula={expected}"
+                    )
+                numeric_checked += 1
+            elif isinstance(val, str) and val.strip().lower() == "vidage":
+                if not eligible or rem_ns != s_rem:
+                    raise ValueError(
+                        f"Unexpected Vidage on {d} stock_{s_rem} (eligible={eligible}, rem_ns={rem_ns})"
+                    )
+                vidage_checked += 1
+            elif isinstance(val, str) and val.strip().lower() == "impossible":
+                consumed = combined_quota - s_rem
+                if eligible and s_rem <= rem_ns and consumed <= elapsed_non_sundays:
+                    raise ValueError(
+                        f"Unexpected Impossible on {d} stock_{s_rem} (rem_ns={rem_ns}, elapsed_ns={elapsed_non_sundays})"
+                    )
+                impossible_checked += 1
+            else:
+                raise ValueError(f"Unrecognized cell value on {d} stock_{s_rem}: {val!r}")
+
+        if eligible:
+            elapsed_non_sundays += 1
+
+    return {
+        "dates_checked": len(rows) - 1,
+        "numeric_cells_checked": numeric_checked,
+        "vidage_cells_checked": vidage_checked,
+        "impossible_cells_checked": impossible_checked,
+        "mismatches": 0,
+    }
 
 
 def _build_daily_guide_curve_2026_2027() -> dict[str, float]:
@@ -444,6 +637,15 @@ def build_thresholds_2026_2027(
         base_thresholds_mw = _calibrate_bellman_thresholds_2026_2027()
         source_mode = "bellman_calibrated_from_rte_method"
 
+    white_xlsx = raw_dir / WHITE_WORKBOOK_FILENAME
+    if not white_xlsx.exists() or white_xlsx.stat().st_size == 0:
+        raise FileNotFoundError(
+            f"Missing RTE White workbook {white_xlsx}. Run `uv run predictempo-download-rte` first."
+        )
+    if WHITE_WORKBOOK_FILENAME not in source_docs:
+        source_docs = [*source_docs, WHITE_WORKBOOK_FILENAME]
+    validate_white_thresholds_against_xlsx(DEFAULT_WHITE_THRESHOLDS_DICT, white_xlsx)
+
     payload: dict[str, Any] = {
         "season": "2026-2027",
         "source_mode": source_mode,
@@ -462,6 +664,7 @@ def build_thresholds_2026_2027(
         "j2_margin_multiplier": 1.03,
         "guide_curve": _build_daily_guide_curve_2026_2027(),
         "base_thresholds_mw": base_thresholds_mw,
+        "white_thresholds": dict(DEFAULT_WHITE_THRESHOLDS_DICT),
     }
 
     validate_thresholds(payload)

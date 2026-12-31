@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 from datetime import date, timedelta
 import json
 from pathlib import Path
@@ -23,13 +24,15 @@ from sklearn.metrics import (
 )
 from sklearn.model_selection import GroupKFold
 
-from predictempo.data.build_dataset import DEFAULT_DATASET_PATH
+from predictempo.data.build_dataset import DEFAULT_DATASET_PATH, DEFAULT_FULL_YEAR_DATASET_PATH
 from predictempo.data.openmeteo import load_openmeteo_daily
 from predictempo.data.paths import PROJECT_ROOT, RAW_DIR
 from predictempo.data.thresholds import RteThresholds, load_thresholds
 from predictempo.decision_engine import (
     generate_counterfactual_labels,
+    generate_coupled_counterfactual_labels,
     simulate_red_day_probabilities,
+    simulate_tempo_color_probabilities,
 )
 from predictempo.features import V2_FEATURE_COLUMNS, build_feature_matrix
 from predictempo.modeling import (
@@ -43,6 +46,12 @@ from predictempo.modeling import (
     predict_onnx,
     run_leave_one_winter_out_cv,
 )
+from predictempo.modeling_white import (
+    DEFAULT_WHITE_MODEL_CONFIG_PATH,
+    DEFAULT_WHITE_ONNX_PATH,
+    WHITE_TARGET_COLUMN,
+    filter_eligible_white_training_data,
+)
 
 DEFAULT_V1_ONNX_PATH = (
     PROJECT_ROOT
@@ -52,6 +61,8 @@ DEFAULT_V1_ONNX_PATH = (
     / "lgbm_model_red_days_2026_01_14.onnx"
 )
 DEFAULT_TEMPO_2026_2027_PATH = RAW_DIR / "tempo" / "tempo_2026-2027.json"
+TEMPO_COLORS: tuple[str, ...] = ("BLUE", "WHITE", "RED")
+THRESHOLD_SWEEP_GRID: tuple[float, ...] = tuple(round(0.05 * k, 2) for k in range(1, 18))
 
 
 def _compute_causal_red_days_last_week(df_sorted: pd.DataFrame, label_col: str) -> np.ndarray:
@@ -504,8 +515,405 @@ def run_full_backtest_suite(
     }
 
 
-def main() -> None:
-    res = run_full_backtest_suite()
+def run_coupled_mc_backtest_over_seasons(
+    df_slice: pd.DataFrame,
+    predicted_peak_mw_by_date: pd.Series,
+    predicted_mean_mw_by_date: pd.Series,
+    color_col: str,
+    thresholds: RteThresholds,
+    sigma_peak_by_horizon: Sequence[float],
+    sigma_mean_by_horizon: Sequence[float],
+    rho_peak: float,
+    rho_mean: float,
+    rho_peak_mean: float,
+    n_trajectories: int = 1000,
+    base_seed: int = 42,
+) -> pd.DataFrame:
+    """Run causal day-by-day 5-horizon bivariate 3-color AR(1) Monte Carlo backtest."""
+    records: list[dict[str, Any]] = []
+    ordered_all = df_slice.sort_values("date").reset_index(drop=True)
+
+    for season, g in ordered_all.groupby("winter_season", sort=True):
+        g = g.sort_values("date").reset_index(drop=True)
+        date_to_idx = {str(d): i for i, d in enumerate(g["date"])}
+        dates_list = [date.fromisoformat(str(d)) for d in g["date"]]
+        colors = [str(c).upper() for c in g[color_col]]
+
+        red_stock = 0
+        white_stock = 0
+        streak = 0
+        first_ref = dates_list[0] - timedelta(days=1)
+        ref_candidates: list[tuple[date, int, int, int]] = [(first_ref, 0, 0, 0)]
+
+        for idx, d in enumerate(dates_list):
+            c = colors[idx]
+            if c == "RED":
+                red_stock += 1
+                streak += 1
+            elif c == "WHITE":
+                white_stock += 1
+                streak = 0
+            else:
+                streak = 0
+            ref_candidates.append((d, red_stock, white_stock, streak))
+
+        for ref_date, r_stock, w_stock, r_streak in ref_candidates:
+            horizons: list[int] = []
+            target_dates: list[str] = []
+            peaks: list[float] = []
+            means: list[float] = []
+            y_true_colors: list[str] = []
+
+            for h in range(1, 6):
+                tgt_iso = (ref_date + timedelta(days=h)).isoformat()
+                if tgt_iso not in date_to_idx:
+                    break
+                row_i = date_to_idx[tgt_iso]
+                peak_mw = (
+                    float(predicted_peak_mw_by_date.loc[tgt_iso])
+                    if bool(g.loc[row_i, "is_eligible_red_day"])
+                    else 0.0
+                )
+                mean_mw = (
+                    float(predicted_mean_mw_by_date.loc[tgt_iso])
+                    if bool(g.loc[row_i, "is_eligible_white_day"])
+                    else 0.0
+                )
+                horizons.append(h)
+                target_dates.append(tgt_iso)
+                peaks.append(peak_mw)
+                means.append(mean_mw)
+                y_true_colors.append(colors[row_i])
+
+            if not horizons:
+                continue
+
+            mc = simulate_tempo_color_probabilities(
+                reference_date=ref_date,
+                predicted_peaks_mw=peaks,
+                predicted_means_6h6h_mw=means,
+                season_red_stock=r_stock,
+                season_white_stock=w_stock,
+                consecutive_red_days=r_streak,
+                thresholds=thresholds,
+                sigma_peak_by_horizon=sigma_peak_by_horizon[: len(horizons)],
+                sigma_mean_by_horizon=sigma_mean_by_horizon[: len(horizons)],
+                rho_peak=rho_peak,
+                rho_mean=rho_mean,
+                rho_peak_mean=rho_peak_mean,
+                n_trajectories=n_trajectories,
+                seed=base_seed + ref_date.toordinal(),
+                known_tomorrow_color=None,
+            )
+            for h, tgt_iso, y_c, pb, pw, pr, pk, mn in zip(
+                horizons,
+                target_dates,
+                y_true_colors,
+                mc.probabilities_blue,
+                mc.probabilities_white,
+                mc.probabilities_red,
+                peaks,
+                means,
+            ):
+                records.append(
+                    {
+                        "winter_season": season,
+                        "reference_date": ref_date.isoformat(),
+                        "target_date": tgt_iso,
+                        "horizon": h,
+                        "y_true_color": y_c,
+                        "prob_blue": float(pb),
+                        "prob_white": float(pw),
+                        "prob_red": float(pr),
+                        "pred_peak_mw": float(pk),
+                        "pred_mean_mw": float(mn),
+                    }
+                )
+
+    return pd.DataFrame(records)
+
+
+def _compute_3color_block(
+    df_block: pd.DataFrame,
+    red_threshold: float,
+    white_threshold: float,
+) -> dict[str, Any]:
+    yt_colors = df_block["y_true_color"].to_numpy()
+    pb = df_block["prob_blue"].to_numpy(dtype=np.float64)
+    pw = df_block["prob_white"].to_numpy(dtype=np.float64)
+    pr = df_block["prob_red"].to_numpy(dtype=np.float64)
+
+    ib = (yt_colors == "BLUE").astype(np.float64)
+    iw = (yt_colors == "WHITE").astype(np.float64)
+    ir = (yt_colors == "RED").astype(np.float64)
+
+    multiclass_brier = float(np.mean((ib - pb) ** 2 + (iw - pw) ** 2 + (ir - pr) ** 2))
+
+    per_color: dict[str, dict[str, float | int]] = {}
+    for color, y_bin, prob in (("BLUE", ib, pb), ("WHITE", iw, pw), ("RED", ir, pr)):
+        n_pos = int(np.sum(y_bin))
+        pr_auc = float(average_precision_score(y_bin, prob)) if 0 < n_pos < len(y_bin) else 0.0
+        brier = float(brier_score_loss(y_bin, prob))
+        per_color[color] = {
+            "n_positives": n_pos,
+            "pr_auc": round(pr_auc, 4),
+            "brier": round(brier, 4),
+        }
+
+    pred_hier = np.where(
+        pr >= red_threshold,
+        "RED",
+        np.where(pw >= white_threshold, "WHITE", "BLUE"),
+    )
+    cm_hier = confusion_matrix(yt_colors, pred_hier, labels=list(TEMPO_COLORS)).tolist()
+
+    probs_mat = np.column_stack([pb, pw, pr])
+    pred_argmax = np.asarray(TEMPO_COLORS)[np.argmax(probs_mat, axis=1)]
+    cm_argmax = confusion_matrix(yt_colors, pred_argmax, labels=list(TEMPO_COLORS)).tolist()
+
+    return {
+        "n_samples": int(len(df_block)),
+        "multiclass_brier": round(multiclass_brier, 4),
+        "per_color": per_color,
+        "confusion_matrix_labels": list(TEMPO_COLORS),
+        "confusion_matrix_hierarchical": cm_hier,
+        "confusion_matrix_argmax": cm_argmax,
+    }
+
+
+def compute_multiclass_tempo_metrics(
+    bt_df: pd.DataFrame,
+    red_threshold: float = 0.50,
+    white_threshold: float = 0.50,
+) -> dict[str, Any]:
+    """Compute multi-class Brier, per-color PR-AUC, and 3x3 confusion matrices overall and by horizon."""
+    return {
+        "overall": _compute_3color_block(bt_df, red_threshold, white_threshold),
+        "by_horizon": {
+            str(h): _compute_3color_block(g, red_threshold, white_threshold)
+            for h, g in bt_df.groupby("horizon")
+        },
+    }
+
+
+def _compute_sweep_slice(
+    df_slice: pd.DataFrame,
+    target_color: str,
+    prob_col: str,
+    thresholds: Sequence[float],
+) -> list[dict[str, float]]:
+    yt = (df_slice["y_true_color"].to_numpy() == target_color).astype(int)
+    yp = df_slice[prob_col].to_numpy(dtype=np.float64)
+    n_seasons = max(1, int(df_slice["winter_season"].nunique()))
+    n_horizons = max(1, int(df_slice["horizon"].nunique()))
+
+    rows: list[dict[str, float]] = []
+    for th in thresholds:
+        y_pred = (yp >= th).astype(int)
+        days_per_season = float(np.sum(y_pred)) / float(n_seasons * n_horizons)
+        rows.append(
+            {
+                "threshold": float(th),
+                "precision": round(float(precision_score(yt, y_pred, zero_division=0)), 4),
+                "recall": round(float(recall_score(yt, y_pred, zero_division=0)), 4),
+                "f1": round(float(f1_score(yt, y_pred, zero_division=0)), 4),
+                "f2": round(float(fbeta_score(yt, y_pred, beta=2, zero_division=0)), 4),
+                "alert_rate_days_per_season": round(days_per_season, 1),
+                "alert_rate_pct": round(100.0 * float(np.mean(y_pred)), 2),
+            }
+        )
+    return rows
+
+
+def compute_threshold_sweep(
+    bt_df: pd.DataFrame,
+    target_color: str,
+    prob_col: str,
+    thresholds: Sequence[float] = THRESHOLD_SWEEP_GRID,
+) -> dict[str, list[dict[str, float]]]:
+    """Compute Precision / Recall / Alert-Rate sweep over `0.05..0.85` for overall, J+1..J+2, and J+3..J+5."""
+    return {
+        "overall": _compute_sweep_slice(bt_df, target_color, prob_col, thresholds),
+        "j1_j2": _compute_sweep_slice(bt_df[bt_df["horizon"].isin([1, 2])], target_color, prob_col, thresholds),
+        "j3_j5": _compute_sweep_slice(bt_df[bt_df["horizon"].isin([3, 4, 5])], target_color, prob_col, thresholds),
+    }
+
+
+def _compute_loso_oof_series(
+    df_elig: pd.DataFrame,
+    target_col: str,
+    feature_columns: Sequence[str],
+    lgbm_params: dict[str, Any],
+    tail_weight: float,
+) -> pd.Series:
+    X = build_feature_matrix(df_elig, feature_columns=feature_columns)
+    y = df_elig[target_col].to_numpy(dtype=np.float64)
+    groups = df_elig["winter_season"].to_numpy()
+    gkf = GroupKFold(n_splits=df_elig["winter_season"].nunique())
+
+    oof = pd.Series(dtype=np.float64)
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp_path = Path(tmpdir)
+        for fold_idx, (tr_idx, va_idx) in enumerate(gkf.split(X, y, groups)):
+            pipe = build_pipeline(lgbm_params)
+            fit_kw: dict[str, Any] = {}
+            if tail_weight != 1.0:
+                p75 = float(np.quantile(y[tr_idx], 0.75))
+                fit_kw["regressor__sample_weight"] = np.where(y[tr_idx] >= p75, tail_weight, 1.0)
+            pipe.fit(X.iloc[tr_idx], y[tr_idx], **fit_kw)
+            fold_onnx = export_onnx_model(
+                pipe,
+                feature_columns=feature_columns,
+                onnx_path=tmp_path / f"fold_{fold_idx}.onnx",
+            )
+            preds_va = predict_onnx(fold_onnx, X.iloc[va_idx])
+            fold_dates = df_elig.iloc[va_idx]["date"].astype(str).tolist()
+            oof = pd.concat([oof, pd.Series(preds_va.astype(np.float64), index=fold_dates)])
+    return oof
+
+
+def run_full_3color_backtest_suite(
+    dataset_path: Path | str = DEFAULT_FULL_YEAR_DATASET_PATH,
+    peak_config_path: Path | str = DEFAULT_MODEL_CONFIG_PATH,
+    white_config_path: Path | str = DEFAULT_WHITE_MODEL_CONFIG_PATH,
+    peak_onnx_path: Path | str = DEFAULT_ONNX_PATH,
+    white_onnx_path: Path | str = DEFAULT_WHITE_ONNX_PATH,
+    n_trajectories: int = 1000,
+) -> dict[str, Any]:
+    """Run full-year 3-color LOWO (2017-2026) + OOT (2026-2027) backtest and threshold sweeps."""
+    peak_cfg = json.loads(Path(peak_config_path).read_text(encoding="utf-8"))
+    white_cfg = json.loads(Path(white_config_path).read_text(encoding="utf-8"))
+    th = load_thresholds()
+    df_all = pd.read_parquet(dataset_path).sort_values("date").reset_index(drop=True)
+
+    sig_p = [float(peak_cfg["sigma_mw_by_horizon"][str(h)]) for h in range(1, 6)]
+    sig_m = [float(white_cfg["sigma_mw_by_horizon"][str(h)]) for h in range(1, 6)]
+    rho_p = float(peak_cfg["ar1_rho"])
+    rho_m = float(white_cfg["ar1_rho"])
+    rho_pm = float(white_cfg["rho_peak_mean"])
+
+    # --- LOWO 2017-2018 .. 2025-2026 ---
+    df_hist = df_all[df_all["winter_season"] <= "2025-2026"].copy()
+    df_hist_cf = generate_coupled_counterfactual_labels(df_hist, thresholds=th)
+
+    df_peak_elig = filter_eligible_training_data(df_hist_cf, max_season="2025-2026")
+    oof_peak = _compute_loso_oof_series(
+        df_peak_elig,
+        TARGET_COLUMN,
+        peak_cfg["feature_columns"],
+        peak_cfg["lgbm_params"],
+        float(peak_cfg.get("tail_weight", 1.0)),
+    )
+
+    df_white_elig = filter_eligible_white_training_data(df_hist_cf, max_season="2025-2026")
+    oof_mean = _compute_loso_oof_series(
+        df_white_elig,
+        WHITE_TARGET_COLUMN,
+        white_cfg["feature_columns"],
+        white_cfg["lgbm_params"],
+        float(white_cfg.get("tail_weight", 1.0)),
+    )
+
+    bt_lowo = run_coupled_mc_backtest_over_seasons(
+        df_slice=df_hist_cf,
+        predicted_peak_mw_by_date=oof_peak,
+        predicted_mean_mw_by_date=oof_mean,
+        color_col="cf_color_2026",
+        thresholds=th,
+        sigma_peak_by_horizon=sig_p,
+        sigma_mean_by_horizon=sig_m,
+        rho_peak=rho_p,
+        rho_mean=rho_m,
+        rho_peak_mean=rho_pm,
+        n_trajectories=n_trajectories,
+        base_seed=42,
+    )
+
+    # --- Live OOT 2026-2027 (Sep-Dec 2026 actuals) ---
+    df_oot = df_all[df_all["winter_season"] == "2026-2027"].copy()
+    oot_peak_elig = df_oot[df_oot["is_eligible_red_day"].astype(bool)].sort_values("date").reset_index(drop=True)
+    oot_white_elig = df_oot[df_oot["is_eligible_white_day"].astype(bool)].sort_values("date").reset_index(drop=True)
+
+    oot_peak_mw = pd.Series(
+        predict_onnx(peak_onnx_path, build_feature_matrix(oot_peak_elig, peak_cfg["feature_columns"])).astype(float),
+        index=oot_peak_elig["date"].astype(str),
+    )
+    oot_mean_mw = pd.Series(
+        predict_onnx(white_onnx_path, build_feature_matrix(oot_white_elig, white_cfg["feature_columns"])).astype(float),
+        index=oot_white_elig["date"].astype(str),
+    )
+    bt_oot = run_coupled_mc_backtest_over_seasons(
+        df_slice=df_oot,
+        predicted_peak_mw_by_date=oot_peak_mw,
+        predicted_mean_mw_by_date=oot_mean_mw,
+        color_col="tempo_color",
+        thresholds=th,
+        sigma_peak_by_horizon=sig_p,
+        sigma_mean_by_horizon=sig_m,
+        rho_peak=rho_p,
+        rho_mean=rho_m,
+        rho_peak_mean=rho_pm,
+        n_trajectories=n_trajectories,
+        base_seed=2042,
+    )
+
+    ui = white_cfg.get("ui_thresholds", {})
+    r_th = float(ui.get("red_moderate_threshold", 0.20))
+    w_th = float(ui.get("white_decision_threshold", 0.50))
+
+    return {
+        "lowo_2017_2026": {
+            "metrics": compute_multiclass_tempo_metrics(bt_lowo, red_threshold=r_th, white_threshold=w_th),
+            "predictions_df": bt_lowo,
+        },
+        "oot_2026_2027": {
+            "date_range": [str(df_oot["date"].min()), str(df_oot["date"].max())],
+            "metrics": compute_multiclass_tempo_metrics(bt_oot, red_threshold=r_th, white_threshold=w_th),
+            "predictions_df": bt_oot,
+        },
+        "threshold_sweeps": {
+            "red": compute_threshold_sweep(bt_lowo, "RED", "prob_red"),
+            "white": compute_threshold_sweep(bt_lowo, "WHITE", "prob_white"),
+        },
+    }
+
+
+def format_threshold_sweep_table(rows: Sequence[dict[str, float]]) -> str:
+    """Format Precision / Recall / Alert-Rate sweep rows as a readable ASCII table."""
+    lines = ["th    | Prec   | Rec    | F1     | F2     | Days/Yr | Alert%"]
+    lines.append("------+--------+--------+--------+--------+---------+-------")
+    for r in rows:
+        lines.append(
+            f"{r['threshold']:4.2f}  | {r['precision']:6.4f} | {r['recall']:6.4f} | "
+            f"{r['f1']:6.4f} | {r['f2']:6.4f} | {r['alert_rate_days_per_season']:7.1f} | {r['alert_rate_pct']:5.2f}%"
+        )
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Run PredicTempo V2 backtest suite.")
+    parser.add_argument("--three-color", action="store_true", help="Run full-year 3-color backtest & sweep.")
+    parser.add_argument("--n-trajectories", type=int, default=1000)
+    args = parser.parse_args(argv)
+
+    if args.three_color:
+        res = run_full_3color_backtest_suite(n_trajectories=args.n_trajectories)
+        for label in ("lowo_2017_2026", "oot_2026_2027"):
+            ov = res[label]["metrics"]["overall"]
+            print(f"\n=== 3-Color {label} (n={ov['n_samples']}, Brier={ov['multiclass_brier']:.4f}) ===")
+            for color in TEMPO_COLORS:
+                c = ov["per_color"][color]
+                print(f"  {color:5s}: pos={c['n_positives']:4d} PR-AUC={c['pr_auc']:.4f} Brier={c['brier']:.4f}")
+            print(f"  CM hierarchical (B/W/R): {ov['confusion_matrix_hierarchical']}")
+            print(f"  CM argmax       (B/W/R): {ov['confusion_matrix_argmax']}")
+
+        for color_key in ("red", "white"):
+            for slice_key in ("overall", "j1_j2", "j3_j5"):
+                print(f"\n=== {color_key.upper()} Threshold Sweep ({slice_key}) ===")
+                print(format_threshold_sweep_table(res["threshold_sweeps"][color_key][slice_key]))
+        return
+
+    res = run_full_backtest_suite(n_trajectories=args.n_trajectories)
     print(f"Calibrated V2 decision_threshold (F2-optimal on LOWO OOF): {res['calibrated_decision_threshold']}")
     for key in ("slice_a_oot_2026_2027", "slice_b_cutoff_2024_2026", "slice_c_lowo_2017_2026"):
         print(f"\n=== {key} ===")

@@ -10,11 +10,14 @@ from predictempo.data.calendar_fr import (
     DEFAULT_HOLIDAYS_REF_PATH,
     can_extend_red_streak,
     count_remaining_eligible_days_in_month,
+    count_remaining_non_sundays_in_season,
     easter_sunday,
     french_public_holidays,
+    get_tempo_day_index,
     get_winter_season,
     is_bridge_day,
     is_eligible_red_day,
+    is_eligible_white_day,
     load_holidays_reference,
     school_holidays_count,
 )
@@ -87,3 +90,38 @@ def test_school_holidays_across_winters_2017_to_2027() -> None:
         # Feb 18 falls inside winter staggered breaks (at least 1 zone, at most 3)
         feb_count = school_holidays_count(date(start_yr + 1, 2, 18), ref)
         assert 1 <= feb_count <= 3
+
+
+def test_white_day_eligibility_index_and_remaining_non_sundays() -> None:
+    # Sundays are excluded year-round
+    assert not is_eligible_white_day(date(2026, 9, 6))
+    assert not is_eligible_white_day(date(2026, 12, 27))
+    assert not is_eligible_white_day(date(2027, 8, 29))
+
+    # Saturdays, non-Sunday public holidays, Dec 24/31, and August dates are eligible
+    assert is_eligible_white_day(date(2026, 12, 26))  # Saturday
+    assert is_eligible_white_day(date(2026, 11, 11))  # Armistice (Wed)
+    assert is_eligible_white_day(date(2026, 12, 24))  # Dec 24
+    assert is_eligible_white_day(date(2026, 12, 25))  # Christmas (Fri)
+    assert is_eligible_white_day(date(2026, 12, 31))  # Dec 31
+    assert is_eligible_white_day(date(2027, 1, 1))    # New Year (Fri)
+    assert is_eligible_white_day(date(2027, 3, 29))   # Easter Monday
+    assert is_eligible_white_day(date(2027, 7, 14))   # Bastille Day
+    assert is_eligible_white_day(date(2027, 8, 31))   # Season end (Tue)
+
+    # Tempo day index (Sep 1 = 1)
+    assert get_tempo_day_index(date(2026, 9, 1)) == 1
+    assert get_tempo_day_index(date(2026, 11, 15)) == 76
+    assert get_tempo_day_index(date(2027, 8, 31)) == 365
+    # Leap season 2023-2024
+    assert get_tempo_day_index(date(2024, 2, 29)) == 182
+    assert get_tempo_day_index(date(2024, 8, 31)) == 366
+
+    # Remaining non-Sundays through Aug 31
+    assert count_remaining_non_sundays_in_season(date(2027, 8, 31), inclusive=True) == 1
+    assert count_remaining_non_sundays_in_season(date(2027, 8, 31), inclusive=False) == 0
+    assert count_remaining_non_sundays_in_season(date(2027, 8, 30), inclusive=True) == 2
+    assert count_remaining_non_sundays_in_season(date(2027, 8, 30), inclusive=False) == 1
+    assert count_remaining_non_sundays_in_season(date(2027, 8, 29), inclusive=True) == 2
+    assert count_remaining_non_sundays_in_season(date(2027, 8, 29), inclusive=False) == 2
+    assert count_remaining_non_sundays_in_season(date(2027, 6, 17), inclusive=True) == 65

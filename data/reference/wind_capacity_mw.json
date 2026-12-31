@@ -1,7 +1,7 @@
 {
   "source": "ODRÉ parc-national-annuel-prod-eolien-solaire + 2026-2027 seasonal projection",
   "unit": "MW",
-  "causality_rule": "Winter season YYYY-(YYYY+1) uses known year-YYYY installed wind capacity",
+  "causality_rule": "Tempo season YYYY-(YYYY+1) uses known year-YYYY installed wind and solar capacity",
   "projected_years": [
     "2026"
   ],
@@ -58,7 +58,8 @@
     "2022": 16059.13,
     "2023": 19402.94,
     "2024": 24496.54,
-    "2025": 30437.72
+    "2025": 30437.72,
+    "2026": 35000.0
   },
   "season_capacity_mw": {
     "2016-2017": 11794.83,
@@ -72,5 +73,18 @@
     "2024-2025": 24491.73,
     "2025-2026": 25789.5,
     "2026-2027": 27000.0
+  },
+  "season_solar_capacity_mw": {
+    "2016-2017": 6787.2,
+    "2017-2018": 7641.3,
+    "2018-2019": 8556.98,
+    "2019-2020": 9480.82,
+    "2020-2021": 10355.85,
+    "2021-2022": 13086.94,
+    "2022-2023": 16059.13,
+    "2023-2024": 19402.94,
+    "2024-2025": 24496.54,
+    "2025-2026": 30437.72,
+    "2026-2027": 35000.0
   }
 }

@@ -2,6 +2,7 @@ import {
     addDaysIso,
     canExtendRedStreak,
     countRemainingEligibleDaysInMonth,
+    countRemainingNonSundaysInSeason,
     daysInMonth,
     easterSunday,
     formatParisDate,
@@ -9,10 +10,12 @@ import {
     getDayOfWeek,
     getDayOfYear,
     getParisTimeParts,
+    getTempoDayIndex,
     getWinterSeason,
     getWinterStartYear,
     isBridgeDay,
     isEligibleRedDay,
+    isEligibleWhiteDay,
     isInWinterWindow,
     isPublicHoliday,
     isRte2026ExcludedDate,
@@ -154,5 +157,39 @@ describe('frenchCalendar', () => {
             expect(count).toBeGreaterThanOrEqual(1);
             expect(count).toBeLessThanOrEqual(3);
         }
+    });
+
+    it('computes White-day eligibility, Tempo day index, and remaining non-Sundays in season', () => {
+        // Sundays are ineligible for White days
+        expect(isEligibleWhiteDay('2026-09-06')).toBe(false);
+        expect(isEligibleWhiteDay('2027-01-17')).toBe(false);
+
+        // Saturdays, non-Sunday public holidays, Dec 24/31, and summer weekdays are eligible
+        expect(isEligibleWhiteDay('2027-01-16')).toBe(true); // Saturday
+        expect(isEligibleWhiteDay('2026-11-11')).toBe(true); // Armistice (Wed)
+        expect(isEligibleWhiteDay('2026-12-25')).toBe(true); // Christmas (Fri)
+        expect(isEligibleWhiteDay('2027-01-01')).toBe(true); // New Year (Fri)
+        expect(isEligibleWhiteDay('2027-03-29')).toBe(true); // Easter Monday
+        expect(isEligibleWhiteDay('2026-12-24')).toBe(true);
+        expect(isEligibleWhiteDay('2026-12-31')).toBe(true);
+        expect(isEligibleWhiteDay('2027-07-14')).toBe(true);
+
+        // Tempo day index: Sep 1 = 1
+        expect(getTempoDayIndex('2026-09-01')).toBe(1);
+        expect(getTempoDayIndex('2026-11-15')).toBe(76);
+        expect(getTempoDayIndex('2027-08-31')).toBe(365);
+        expect(getTempoDayIndex('2028-08-31')).toBe(366); // leap year 2028
+
+        // Remaining non-Sundays through Aug 31
+        expect(countRemainingNonSundaysInSeason('2027-08-31', true)).toBe(1);
+        expect(countRemainingNonSundaysInSeason('2027-08-31', false)).toBe(0);
+        // 2027-08-29 is Sunday; Aug 30 (Mon) and Aug 31 (Tue) are non-Sundays
+        expect(countRemainingNonSundaysInSeason('2027-08-29', true)).toBe(2);
+        expect(countRemainingNonSundaysInSeason('2027-08-29', false)).toBe(2);
+        // 2027-08-28 is Saturday -> Sat + Mon + Tue = 3
+        expect(countRemainingNonSundaysInSeason('2027-08-28', true)).toBe(3);
+        expect(countRemainingNonSundaysInSeason('2027-08-28', false)).toBe(2);
+        // Full 2026-2027 season (365 days, 52 Sundays) -> 313 non-Sundays
+        expect(countRemainingNonSundaysInSeason('2026-09-01', true)).toBe(313);
     });
 });

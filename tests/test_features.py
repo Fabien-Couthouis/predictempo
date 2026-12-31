@@ -8,13 +8,15 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from predictempo.data.build_dataset import DEFAULT_DATASET_PATH
+from predictempo.data.build_dataset import DEFAULT_DATASET_PATH, DEFAULT_FULL_YEAR_DATASET_PATH
 from predictempo.data.calendar_fr import DEFAULT_HOLIDAYS_REF_PATH
 from predictempo.features import (
     FORBIDDEN_LEGACY_COLUMNS,
     V2_FEATURE_COLUMNS,
+    V2_WHITE_FEATURE_COLUMNS,
     build_feature_matrix,
     compute_calendar_and_structural_features,
+    compute_white_calendar_and_structural_features,
 )
 
 
@@ -79,3 +81,44 @@ def test_build_feature_matrix_excludes_legacy_columns_and_matches_schema() -> No
 
     with pytest.raises(ValueError, match="Forbidden legacy/target columns"):
         build_feature_matrix(elig, feature_columns=[*V2_FEATURE_COLUMNS, "is_week_day"])
+
+
+@pytest.mark.skipif(not DEFAULT_HOLIDAYS_REF_PATH.exists(), reason="holidays_fr.json not yet generated")
+def test_white_calendar_and_structural_features() -> None:
+    test_dates = [
+        date(2026, 12, 25),  # Christmas (Fri)
+        date(2027, 1, 1),    # New Year (Fri)
+        date(2027, 3, 29),   # Easter Monday
+        date(2027, 5, 15),   # Normal Saturday in May
+    ]
+    df = compute_white_calendar_and_structural_features(test_dates)
+    assert list(df.columns) == [
+        "day_of_year",
+        "dayofweek",
+        "is_public_holiday",
+        "school_holidays_count",
+        "is_bridge_day",
+        "installed_wind_capacity_mw",
+        "installed_solar_capacity_mw",
+        "years_since_2017",
+    ]
+    assert all(dtype == np.float32 for dtype in df.dtypes)
+    assert list(df["is_public_holiday"]) == [1.0, 1.0, 1.0, 0.0]
+    assert all(cap == pytest.approx(35000.0) for cap in df["installed_solar_capacity_mw"])
+
+
+@pytest.mark.skipif(not DEFAULT_FULL_YEAR_DATASET_PATH.exists(), reason="tempo_v2_full_year_dataset.parquet not yet built")
+def test_build_white_feature_matrix_excludes_legacy_columns_and_matches_schema() -> None:
+    raw_df = pd.read_parquet(DEFAULT_FULL_YEAR_DATASET_PATH)
+    elig = raw_df[raw_df["is_eligible_white_day"]].copy()
+
+    X = build_feature_matrix(elig, feature_columns=V2_WHITE_FEATURE_COLUMNS)
+    assert len(X) == len(elig)
+    assert list(X.columns) == list(V2_WHITE_FEATURE_COLUMNS)
+    assert len(X.columns) == 23
+    assert all(dtype == np.float32 for dtype in X.dtypes)
+    assert int(X.isna().sum().sum()) == 0
+
+    for forbidden in ("is_actual_white_day", "tempo_color", "cf_color_2026"):
+        with pytest.raises(ValueError, match="Forbidden legacy/target columns"):
+            build_feature_matrix(elig, feature_columns=[*V2_WHITE_FEATURE_COLUMNS, forbidden])
