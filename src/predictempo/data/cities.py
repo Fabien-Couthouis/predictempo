@@ -30,6 +30,7 @@ class CitySpec:
     v1_active: bool
     load_weight: float
     wind_weight: float
+    solar_weight: float
 
 
 def validate_cities_payload(payload: dict[str, Any]) -> None:
@@ -42,6 +43,7 @@ def validate_cities_payload(payload: dict[str, Any]) -> None:
     seen_ids: set[str] = set()
     load_sum = 0.0
     wind_sum = 0.0
+    solar_sum = 0.0
 
     for entry in payload["cities"]:
         if not isinstance(entry, dict):
@@ -62,12 +64,16 @@ def validate_cities_payload(payload: dict[str, Any]) -> None:
 
         lw = entry.get("load_weight")
         ww = entry.get("wind_weight")
-        if not isinstance(lw, (int, float)) or not math.isfinite(lw) or lw < 0.0:
+        sw = entry.get("solar_weight")
+        if not isinstance(lw, (int, float)) or isinstance(lw, bool) or not math.isfinite(lw) or lw < 0.0:
             raise ValueError(f"{city_id} invalid load_weight: {lw!r}")
-        if not isinstance(ww, (int, float)) or not math.isfinite(ww) or ww < 0.0:
+        if not isinstance(ww, (int, float)) or isinstance(ww, bool) or not math.isfinite(ww) or ww < 0.0:
             raise ValueError(f"{city_id} invalid wind_weight: {ww!r}")
+        if not isinstance(sw, (int, float)) or isinstance(sw, bool) or not math.isfinite(sw) or sw <= 0.0:
+            raise ValueError(f"{city_id} invalid solar_weight: {sw!r}")
         load_sum += float(lw)
         wind_sum += float(ww)
+        solar_sum += float(sw)
 
     missing = REQUIRED_V2_CITIES - seen_ids
     if missing:
@@ -77,6 +83,8 @@ def validate_cities_payload(payload: dict[str, Any]) -> None:
         raise ValueError(f"load_weight values must sum to 1.0, got {load_sum}")
     if not math.isclose(wind_sum, 1.0, abs_tol=1e-6):
         raise ValueError(f"wind_weight values must sum to 1.0, got {wind_sum}")
+    if not math.isclose(solar_sum, 1.0, abs_tol=1e-6):
+        raise ValueError(f"solar_weight values must sum to 1.0, got {solar_sum}")
 
 
 def load_cities(path: Path | str = DEFAULT_CITIES_PATH) -> list[CitySpec]:
@@ -93,6 +101,7 @@ def load_cities(path: Path | str = DEFAULT_CITIES_PATH) -> list[CitySpec]:
             v1_active=bool(item.get("v1_active", False)),
             load_weight=float(item["load_weight"]),
             wind_weight=float(item["wind_weight"]),
+            solar_weight=float(item["solar_weight"]),
         )
         for item in payload["cities"]
     ]

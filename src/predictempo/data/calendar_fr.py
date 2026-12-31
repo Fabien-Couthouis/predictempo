@@ -113,6 +113,33 @@ def is_eligible_red_day(day: date | str) -> bool:
     return True
 
 
+def is_eligible_white_day(day: date | str) -> bool:
+    """Return True if date is eligible for a Tempo White day (Sep 1 - Aug 31, non-Sunday)."""
+    return _to_date(day).weekday() != 6
+
+
+def get_tempo_day_index(day: date | str) -> int:
+    """Return 1-based day index within the Tempo season (Sep 1 = 1, Aug 31 = 365/366)."""
+    d = _to_date(day)
+    season_start = date(get_winter_start_year(d), 9, 1)
+    return (d - season_start).days + 1
+
+
+def count_remaining_non_sundays_in_season(day: date | str, inclusive: bool = True) -> int:
+    """Count remaining non-Sunday days from `day` through August 31 of the same Tempo season."""
+    d = _to_date(day)
+    season_end = date(get_winter_start_year(d) + 1, 8, 31)
+    start = d if inclusive else d + timedelta(days=1)
+    if start > season_end:
+        return 0
+    total_days = (season_end - start).days + 1
+    return sum(
+        1
+        for offset in range(total_days)
+        if (start + timedelta(days=offset)).weekday() != 6
+    )
+
+
 def is_bridge_day(day: date | str) -> bool:
     """Return True if weekday is a French bridge day (Mon before Tue holiday or Fri after Thu holiday)."""
     d = _to_date(day)

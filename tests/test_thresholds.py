@@ -11,17 +11,22 @@ from pathlib import Path
 import openpyxl
 import pytest
 
+from predictempo.data.download_rte_thresholds import DEFAULT_RTE_RAW_DIR
 from predictempo.data.thresholds import (
     ALL_WINTER_MM_DD,
     DEFAULT_THRESHOLDS_PATH,
+    DEFAULT_WHITE_THRESHOLDS_DICT,
     IMPOSSIBLE_THRESHOLD_MW,
     VIDAGE_THRESHOLD_MW,
+    WHITE_WORKBOOK_FILENAME,
     _build_daily_guide_curve_2026_2027,
     compute_seuil_ajuste,
+    compute_seuil_blanc,
     get_monthly_tunnel,
     load_thresholds,
     parse_rte_pp_xlsx,
     validate_thresholds,
+    validate_white_thresholds_against_xlsx,
 )
 
 
@@ -53,6 +58,7 @@ def _make_synthetic_thresholds_dict() -> dict:
         "j2_margin_multiplier": 1.03,
         "guide_curve": guide,
         "base_thresholds_mw": matrix,
+        "white_thresholds": dict(DEFAULT_WHITE_THRESHOLDS_DICT),
     }
 
 
@@ -99,6 +105,16 @@ def test_monthly_tunnels_and_validator_rejections() -> None:
     with pytest.raises(ValueError, match="monotonically"):
         validate_thresholds(bad_guide)
 
+    bad_white = copy.deepcopy(payload)
+    del bad_white["white_thresholds"]
+    with pytest.raises(ValueError, match="white_thresholds"):
+        validate_thresholds(bad_white)
+
+    bad_white_quota = copy.deepcopy(payload)
+    bad_white_quota["white_thresholds"]["annual_quota"] = 42
+    with pytest.raises(ValueError, match="annual_quota"):
+        validate_thresholds(bad_white_quota)
+
 
 def test_parse_rte_pp_xlsx(tmp_path: Path) -> None:
     wb = openpyxl.Workbook()
@@ -129,3 +145,31 @@ def test_generated_thresholds_2026_2027_complete_and_valid() -> None:
         for stock in range(23):
             val = compute_seuil_ajuste(th, mm_dd, stock)
             assert math.isfinite(val) and val > 0.0
+
+    assert th.white_thresholds.annual_quota == 43
+    assert th.white_thresholds.combined_quota == 65
+    assert th.white_thresholds.coeff_a_mw == pytest.approx(92100.0)
+    assert th.white_thresholds.coeff_b_mw_per_day == pytest.approx(225.0)
+    assert th.white_thresholds.coeff_c_mw_per_stock == pytest.approx(375.0)
+
+
+def test_compute_seuil_blanc_and_xlsx_parity() -> None:
+    payload = _make_synthetic_thresholds_dict()
+    validate_thresholds(payload)
+
+    from predictempo.data.thresholds import WhiteThresholds
+
+    wt = WhiteThresholds(**payload["white_thresholds"])
+    # Nov 15 (j = 76) with 2 white and 0 red consumed -> s_rem = 63 -> 92100 - 225*76 - 375*63 = 51375
+    assert compute_seuil_blanc(wt, date(2026, 11, 15), 63) == pytest.approx(51375.0)
+    assert compute_seuil_blanc(wt, date(2026, 11, 15), 62) == pytest.approx(51750.0)
+    assert compute_seuil_blanc(wt, date(2026, 11, 15), 0) == pytest.approx(IMPOSSIBLE_THRESHOLD_MW)
+    with pytest.raises(ValueError, match="remaining_combined_stock"):
+        compute_seuil_blanc(wt, date(2026, 11, 15), 66)
+
+    xlsx_path = DEFAULT_RTE_RAW_DIR / WHITE_WORKBOOK_FILENAME
+    if xlsx_path.exists():
+        summary = validate_white_thresholds_against_xlsx(wt, xlsx_path)
+        assert summary["mismatches"] == 0
+        assert summary["dates_checked"] == 365
+        assert summary["vidage_cells_checked"] == 65

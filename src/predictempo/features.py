@@ -18,10 +18,15 @@ from sklearn.base import BaseEstimator, TransformerMixin
 from predictempo.data.calendar_fr import (
     get_winter_start_year,
     is_bridge_day,
+    is_public_holiday,
     load_holidays_reference,
     school_holidays_count,
 )
-from predictempo.data.odre import load_wind_capacity_reference, lookup_wind_capacity_mw
+from predictempo.data.odre import (
+    load_wind_capacity_reference,
+    lookup_solar_capacity_mw,
+    lookup_wind_capacity_mw,
+)
 
 TREND_BASE_YEAR = 2017
 SIN_COS_COLUMN = "day_of_year"
@@ -32,6 +37,17 @@ FORBIDDEN_LEGACY_COLUMNS: tuple[str, ...] = (
     "red_days_last_week",
     "is_actual_red_day",
     "is_red_day",
+    "is_actual_white_day",
+    "is_white_day",
+    "is_red_day_2026",
+    "is_white_day_2026",
+    "cf_color_2026",
+    "cf_stock_before",
+    "cf_stock_after",
+    "cf_red_stock_before",
+    "cf_red_stock_after",
+    "cf_white_stock_before",
+    "cf_white_stock_after",
     "tempo_code",
     "tempo_color",
 )
@@ -97,6 +113,39 @@ V2_FEATURE_COLUMNS: tuple[str, ...] = (
     CALENDAR_AND_STRUCTURAL_COLUMNS + NATIONAL_WEATHER_COLUMNS
 )
 
+WHITE_CALENDAR_AND_STRUCTURAL_COLUMNS: tuple[str, ...] = (
+    "day_of_year",
+    "dayofweek",
+    "is_public_holiday",
+    "school_holidays_count",
+    "is_bridge_day",
+    "installed_wind_capacity_mw",
+    "installed_solar_capacity_mw",
+    "years_since_2017",
+)
+
+WHITE_NATIONAL_WEATHER_COLUMNS: tuple[str, ...] = (
+    "nat_temp_6h6h_mean",
+    "nat_temp_morning",
+    "nat_temp_evening",
+    "nat_wind_6h6h_mean",
+    "nat_solar_6h6h_mean",
+    "nat_solar_mw_proxy",
+    "nat_temp_mean_lag1",
+    "nat_temp_mean_lag2",
+    "nat_temp_mean_lag3",
+    "nat_temp_mean_3d_lag",
+    "nat_temp_evening_lag1",
+    "nat_temp_evening_lag2",
+    "nat_temp_evening_lag3",
+    "nat_temp_evening_3d_lag",
+    "nat_cold_wave_delta",
+)
+
+V2_WHITE_FEATURE_COLUMNS: tuple[str, ...] = (
+    WHITE_CALENDAR_AND_STRUCTURAL_COLUMNS + WHITE_NATIONAL_WEATHER_COLUMNS
+)
+
 
 def _parse_date(value: date | datetime | str) -> date:
     if isinstance(value, datetime):
@@ -132,6 +181,34 @@ def compute_calendar_and_structural_features(
     return pd.DataFrame(rows, columns=list(CALENDAR_AND_STRUCTURAL_COLUMNS), dtype=np.float32)
 
 
+def compute_white_calendar_and_structural_features(
+    dates: Sequence[date | datetime | str],
+    holidays_ref: dict[str, Any] | None = None,
+    wind_ref: dict[str, Any] | None = None,
+) -> pd.DataFrame:
+    """Compute portable calendar and structural grid features for the full-year White model."""
+    hol = holidays_ref if holidays_ref is not None else load_holidays_reference()
+    wind = wind_ref if wind_ref is not None else load_wind_capacity_reference()
+
+    rows: list[dict[str, float]] = []
+    for raw_d in dates:
+        d = _parse_date(raw_d)
+        rows.append(
+            {
+                "day_of_year": float(d.timetuple().tm_yday),
+                "dayofweek": float(d.weekday()),
+                "is_public_holiday": 1.0 if is_public_holiday(d) else 0.0,
+                "school_holidays_count": float(school_holidays_count(d, hol)),
+                "is_bridge_day": 1.0 if is_bridge_day(d) else 0.0,
+                "installed_wind_capacity_mw": float(lookup_wind_capacity_mw(d, wind)),
+                "installed_solar_capacity_mw": float(lookup_solar_capacity_mw(d, wind)),
+                "years_since_2017": float(get_winter_start_year(d) - TREND_BASE_YEAR),
+            }
+        )
+
+    return pd.DataFrame(rows, columns=list(WHITE_CALENDAR_AND_STRUCTURAL_COLUMNS), dtype=np.float32)
+
+
 def build_feature_matrix(
     df: pd.DataFrame,
     feature_columns: Sequence[str] = V2_FEATURE_COLUMNS,
@@ -152,17 +229,29 @@ def build_feature_matrix(
                 float(get_winter_start_year(_parse_date(d)) - TREND_BASE_YEAR) for d in work["date"]
             ]
 
-    missing_cal = [c for c in CALENDAR_AND_STRUCTURAL_COLUMNS if c in feature_columns and c not in work.columns]
+    missing_cal = [c for c in WHITE_CALENDAR_AND_STRUCTURAL_COLUMNS if c in feature_columns and c not in work.columns]
     if missing_cal:
         if "date" not in work.columns:
             raise KeyError(f"Missing calendar/structural columns {missing_cal} and no 'date' column to derive them")
-        cal_df = compute_calendar_and_structural_features(
+        cal_df = compute_white_calendar_and_structural_features(
             work["date"].tolist(),
             holidays_ref=holidays_ref,
             wind_ref=wind_ref,
         )
         for col in missing_cal:
             work[col] = cal_df[col].to_numpy(dtype=np.float32)
+
+    if (
+        "nat_solar_mw_proxy" in feature_columns
+        and "nat_solar_mw_proxy" not in work.columns
+        and "nat_solar_6h6h_mean" in work.columns
+        and "installed_solar_capacity_mw" in work.columns
+    ):
+        work["nat_solar_mw_proxy"] = (
+            work["nat_solar_6h6h_mean"].astype(np.float32)
+            * work["installed_solar_capacity_mw"].astype(np.float32)
+            / np.float32(1000.0)
+        )
 
     missing = [c for c in feature_columns if c not in work.columns]
     if missing:

@@ -54,7 +54,7 @@ def _fetch_openmeteo_chunk(
         "longitude": city.longitude,
         "start_date": start_iso,
         "end_date": end_iso,
-        "hourly": "temperature_2m,wind_speed_100m",
+        "hourly": "temperature_2m,wind_speed_100m,shortwave_radiation",
         "timezone": "Europe/Paris",
     }
     for attempt in range(max_retries + 1):
@@ -73,6 +73,7 @@ def _fetch_openmeteo_chunk(
                     "time": hourly["time"],
                     "temperature_2m": hourly["temperature_2m"],
                     "wind_speed_100m": hourly["wind_speed_100m"],
+                    "shortwave_radiation": hourly["shortwave_radiation"],
                 }
             )
         except requests.exceptions.RequestException:
@@ -97,11 +98,15 @@ def download_city_openmeteo(
 
     if out_path.exists() and out_path.stat().st_size > 0 and not force:
         cached = pd.read_parquet(out_path)
-        if not cached.empty:
+        if not cached.empty and {"temperature_2m", "wind_speed_100m", "shortwave_radiation"}.issubset(cached.columns):
             min_d = str(cached["time"].min())[:10]
             max_d = str(cached["time"].max())[:10]
             sub = cached[(cached["time"].str[:10] >= start_date) & (cached["time"].str[:10] <= end_iso)]
-            if min_d <= start_date and max_d >= end_iso and not sub[["temperature_2m", "wind_speed_100m"]].isna().any().any():
+            if (
+                min_d <= start_date
+                and max_d >= end_iso
+                and not sub[["temperature_2m", "wind_speed_100m", "shortwave_radiation"]].isna().any().any()
+            ):
                 return out_path
 
     frames: list[pd.DataFrame] = []
@@ -177,7 +182,32 @@ def _aggregate_single_city(city_id: str, df_hourly: pd.DataFrame, min_valid_hour
             }
         )
     )
-    return daily_all.merge(morning, on="date", how="inner").merge(evening, on="date", how="inner")
+    daily_cal = daily_all.merge(morning, on="date", how="inner").merge(evening, on="date", how="inner")
+
+    if "shortwave_radiation" not in df_hourly.columns:
+        return daily_cal
+
+    df_6h = df_hourly[["time", "temperature_2m", "wind_speed_100m", "shortwave_radiation"]].dropna().copy()
+    df_6h["date"] = df_6h["time"].astype(str).str.slice(0, 10)
+    df_6h["hour"] = df_6h["time"].astype(str).str.slice(11, 13).astype(int)
+    local_dt = pd.to_datetime(df_6h["date"])
+    df_6h["tempo_date"] = local_dt.where(
+        df_6h["hour"] >= 6,
+        local_dt - pd.Timedelta(days=1),
+    ).dt.strftime("%Y-%m-%d")
+
+    counts_6h = df_6h.groupby("tempo_date")["hour"].count()
+    valid_6h_dates = counts_6h[counts_6h >= min_valid_hours].index
+    df_6h = df_6h[df_6h["tempo_date"].isin(valid_6h_dates)]
+
+    daily_6h = df_6h.groupby("tempo_date", as_index=False).agg(
+        **{
+            f"temp_6h6h_mean_{city_id}": ("temperature_2m", "mean"),
+            f"wind_6h6h_mean_{city_id}": ("wind_speed_100m", "mean"),
+            f"solar_6h6h_mean_{city_id}": ("shortwave_radiation", "mean"),
+        }
+    )
+    return daily_cal.merge(daily_6h, left_on="date", right_on="tempo_date", how="left").drop(columns=["tempo_date"])
 
 
 def aggregate_openmeteo_daily(
@@ -206,6 +236,11 @@ def aggregate_openmeteo_daily(
     merged["nat_wind_morning"] = sum(merged[f"wind_morning_{c.id}"] * c.wind_weight for c in city_list)
     merged["nat_wind_evening"] = sum(merged[f"wind_evening_{c.id}"] * c.wind_weight for c in city_list)
     merged["nat_wind_mean"] = sum(merged[f"wind_mean_{c.id}"] * c.wind_weight for c in city_list)
+
+    if all(f"solar_6h6h_mean_{c.id}" in merged.columns for c in city_list):
+        merged["nat_temp_6h6h_mean"] = sum(merged[f"temp_6h6h_mean_{c.id}"] * c.load_weight for c in city_list)
+        merged["nat_wind_6h6h_mean"] = sum(merged[f"wind_6h6h_mean_{c.id}"] * c.wind_weight for c in city_list)
+        merged["nat_solar_6h6h_mean"] = sum(merged[f"solar_6h6h_mean_{c.id}"] * c.solar_weight for c in city_list)
 
     # Strictly causal J-1..J-3 thermal inertia computed on full contiguous dates
     merged["nat_temp_mean_lag1"] = merged["nat_temp_mean"].shift(1)

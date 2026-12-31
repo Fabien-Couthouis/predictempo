@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from datetime import date
+from datetime import date, timedelta
 import json
 from pathlib import Path
 from typing import Any
@@ -22,6 +22,7 @@ PARC_WIND_JSON_URL = f"{ODRE_BASE_URL}/parc-national-annuel-prod-eolien-solaire/
 DEFAULT_ODRE_RAW_DIR = RAW_DIR / "odre"
 DEFAULT_WIND_CAP_PATH = REFERENCE_DIR / "wind_capacity_mw.json"
 DEFAULT_2026_WIND_PROJECTION_MW = 27000.0
+DEFAULT_2026_SOLAR_PROJECTION_MW = 35000.0
 
 
 def _download_binary(url: str, params: dict[str, str], dest: Path, force: bool, timeout: int = 120) -> Path:
@@ -88,8 +89,9 @@ def process_odre_frames(
     df_def: pd.DataFrame,
     df_tr: pd.DataFrame,
     min_valid_hours: int = 23,
+    require_6h6h: bool = False,
 ) -> pd.DataFrame:
-    """Consolidate cons-def + tr in Europe/Paris time and compute daily peak residual load."""
+    """Consolidate cons-def + tr in Europe/Paris time and compute daily peak & 6h-6h mean residual load."""
     frames: list[pd.DataFrame] = []
     for priority, frame in ((0, df_def), (1, df_tr)):
         if frame is not None and not frame.empty:
@@ -131,6 +133,25 @@ def process_odre_frames(
     hourly["residual_load_mw"] = hourly["consommation"] - hourly["eolien"] - hourly["solaire"]
     hourly["prevision_j1_residual_mw"] = hourly["prevision_j1"] - hourly["eolien"] - hourly["solaire"]
 
+    # Tempo-day 06:00 D .. 05:59 D+1 alignment in Europe/Paris local time
+    local_dt = pd.to_datetime(hourly["local_date"])
+    hourly["tempo_date"] = local_dt.where(
+        hourly["local_hour"] >= 6,
+        local_dt - pd.Timedelta(days=1),
+    ).dt.strftime("%Y-%m-%d")
+
+    tempo_6h6h = (
+        hourly.groupby("tempo_date", as_index=False)
+        .agg(
+            n_valid_hours_6h6h=("hour_bucket_utc", "count"),
+            mean_residual_load_6h6h_mw=("residual_load_mw", "mean"),
+        )
+    )
+    tempo_6h6h.loc[
+        tempo_6h6h["n_valid_hours_6h6h"] < min_valid_hours,
+        "mean_residual_load_6h6h_mw",
+    ] = float("nan")
+
     # Identify peak hour per day
     idx_peak = hourly.groupby("local_date")["residual_load_mw"].idxmax()
     peak_hours = hourly.loc[idx_peak, ["local_date", "local_hour"]].rename(
@@ -159,26 +180,35 @@ def process_odre_frames(
     daily = (
         daily.drop(columns=["min_prio", "max_prio"])
         .rename(columns={"local_date": "date"})
-        .sort_values("date")
-        .reset_index(drop=True)
+        .merge(tempo_6h6h, left_on="date", right_on="tempo_date", how="left")
+        .drop(columns=["tempo_date"])
     )
+    daily["n_valid_hours_6h6h"] = daily["n_valid_hours_6h6h"].fillna(0).astype(int)
+    if require_6h6h:
+        daily = daily[daily["n_valid_hours_6h6h"] >= min_valid_hours].copy()
+
+    daily = daily.sort_values("date").reset_index(drop=True)
     return daily
 
 
-def load_odre_daily(raw_dir: Path | str = DEFAULT_ODRE_RAW_DIR) -> pd.DataFrame:
+def load_odre_daily(
+    raw_dir: Path | str = DEFAULT_ODRE_RAW_DIR,
+    require_6h6h: bool = False,
+) -> pd.DataFrame:
     """Load cached ODRÉ Parquet files and return processed daily table."""
     target = Path(raw_dir)
     df_def = pd.read_parquet(target / "eco2mix-national-cons-def.parquet")
     df_tr = pd.read_parquet(target / "eco2mix-national-tr.parquet")
-    return process_odre_frames(df_def, df_tr)
+    return process_odre_frames(df_def, df_tr, require_6h6h=require_6h6h)
 
 
 def build_wind_capacity_reference(
     raw_path: Path | str = DEFAULT_ODRE_RAW_DIR / "parc_eolien_solaire.json",
     output_path: Path | str = DEFAULT_WIND_CAP_PATH,
     projection_2026_mw: float = DEFAULT_2026_WIND_PROJECTION_MW,
+    projection_2026_solar_mw: float = DEFAULT_2026_SOLAR_PROJECTION_MW,
 ) -> dict[str, Any]:
-    """Build causal seasonal installed wind capacity lookup JSON (2016-2027)."""
+    """Build causal seasonal installed wind & solar capacity lookup JSON (2016-2027)."""
     records = json.loads(Path(raw_path).read_text(encoding="utf-8"))
     annual_wind: dict[str, float] = {}
     annual_solar: dict[str, float] = {}
@@ -196,22 +226,31 @@ def build_wind_capacity_reference(
     if "2026" not in annual_wind:
         annual_wind["2026"] = round(float(projection_2026_mw), 2)
         projected_years.append("2026")
+    if "2026" not in annual_solar:
+        annual_solar["2026"] = round(float(projection_2026_solar_mw), 2)
+        if "2026" not in projected_years:
+            projected_years.append("2026")
 
     season_capacity_mw: dict[str, float] = {}
+    season_solar_capacity_mw: dict[str, float] = {}
     for start_yr in range(2016, 2027):
         season = f"{start_yr}-{start_yr + 1}"
         if str(start_yr) not in annual_wind:
             raise ValueError(f"Missing installed wind capacity for year {start_yr}")
+        if str(start_yr) not in annual_solar:
+            raise ValueError(f"Missing installed solar capacity for year {start_yr}")
         season_capacity_mw[season] = annual_wind[str(start_yr)]
+        season_solar_capacity_mw[season] = annual_solar[str(start_yr)]
 
     ref = {
         "source": "ODRÉ parc-national-annuel-prod-eolien-solaire + 2026-2027 seasonal projection",
         "unit": "MW",
-        "causality_rule": "Winter season YYYY-(YYYY+1) uses known year-YYYY installed wind capacity",
+        "causality_rule": "Tempo season YYYY-(YYYY+1) uses known year-YYYY installed wind and solar capacity",
         "projected_years": projected_years,
         "annual_dec31_wind_mw": dict(sorted(annual_wind.items())),
         "annual_dec31_solar_mw": dict(sorted(annual_solar.items())),
         "season_capacity_mw": season_capacity_mw,
+        "season_solar_capacity_mw": season_solar_capacity_mw,
     }
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -232,6 +271,16 @@ def lookup_wind_capacity_mw(day: date | str, wind_ref: dict[str, Any]) -> float:
         return float(season_map[season])
     start_yr = str(get_winter_start_year(day))
     return float(wind_ref["annual_dec31_wind_mw"][start_yr])
+
+
+def lookup_solar_capacity_mw(day: date | str, wind_ref: dict[str, Any]) -> float:
+    """Resolve causal `installed_solar_capacity_mw` for any date."""
+    season = get_winter_season(day)
+    season_map = wind_ref.get("season_solar_capacity_mw", {})
+    if season in season_map:
+        return float(season_map[season])
+    start_yr = str(get_winter_start_year(day))
+    return float(wind_ref["annual_dec31_solar_mw"][start_yr])
 
 
 def main(argv: list[str] | None = None) -> None:

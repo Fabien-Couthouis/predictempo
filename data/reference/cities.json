@@ -9,7 +9,8 @@
       "longitude": -0.57918,
       "v1_active": true,
       "load_weight": 0.08,
-      "wind_weight": 0.05
+      "wind_weight": 0.05,
+      "solar_weight": 0.22
     },
     {
       "id": "LILLE",
@@ -18,7 +19,8 @@
       "longitude": 3.057256,
       "v1_active": true,
       "load_weight": 0.10,
-      "wind_weight": 0.18
+      "wind_weight": 0.18,
+      "solar_weight": 0.04
     },
     {
       "id": "LYON",
@@ -27,7 +29,8 @@
       "longitude": 4.85,
       "v1_active": true,
       "load_weight": 0.12,
-      "wind_weight": 0.03
+      "wind_weight": 0.03,
+      "solar_weight": 0.12
     },
     {
       "id": "MARSEILLE",
@@ -36,7 +39,8 @@
       "longitude": 5.369889,
       "v1_active": true,
       "load_weight": 0.11,
-      "wind_weight": 0.02
+      "wind_weight": 0.02,
+      "solar_weight": 0.11
     },
     {
       "id": "NANTES",
@@ -45,7 +49,8 @@
       "longitude": -1.553621,
       "v1_active": true,
       "load_weight": 0.07,
-      "wind_weight": 0.13
+      "wind_weight": 0.13,
+      "solar_weight": 0.07
     },
     {
       "id": "PARIS",
@@ -54,7 +59,8 @@
       "longitude": 2.352222,
       "v1_active": true,
       "load_weight": 0.25,
-      "wind_weight": 0.11
+      "wind_weight": 0.11,
+      "solar_weight": 0.05
     },
     {
       "id": "REIMS",
@@ -63,7 +69,8 @@
       "longitude": 4.031696,
       "v1_active": false,
       "load_weight": 0.04,
-      "wind_weight": 0.20
+      "wind_weight": 0.20,
+      "solar_weight": 0.04
     },
     {
       "id": "RENNES",
@@ -72,7 +79,8 @@
       "longitude": -1.677792,
       "v1_active": false,
       "load_weight": 0.05,
-      "wind_weight": 0.15
+      "wind_weight": 0.15,
+      "solar_weight": 0.04
     },
     {
       "id": "STRASBOURG",
@@ -81,7 +89,8 @@
       "longitude": 7.7521113,
       "v1_active": true,
       "load_weight": 0.06,
-      "wind_weight": 0.09
+      "wind_weight": 0.09,
+      "solar_weight": 0.05
     },
     {
       "id": "TOULON",
@@ -90,7 +99,8 @@
       "longitude": 5.928,
       "v1_active": true,
       "load_weight": 0.03,
-      "wind_weight": 0.01
+      "wind_weight": 0.01,
+      "solar_weight": 0.06
     },
     {
       "id": "TOULOUSE",
@@ -99,7 +109,8 @@
       "longitude": 1.444209,
       "v1_active": true,
       "load_weight": 0.09,
-      "wind_weight": 0.03
+      "wind_weight": 0.03,
+      "solar_weight": 0.20
     }
   ]
 }
