@@ -137,7 +137,8 @@ The engine runs **`N = 1,000` correlated 5-day trajectories** initialized with `
 ## Key References
 
 - Peak modeling & calibration: `src/predictempo/modeling.py`, `data/reference/model_config_v2.json`
-- White 6h–6h modeling & bivariate calibration: `src/predictempo/modeling_white.py`, `data/reference/model_config_white.json`, `docs/white_model_training_results.md`
+- White 6h–6h modeling & bivariate calibration: `src/predictempo/modeling_white.py`, `data/reference/model_config_white.json`
+- Training & CV results (both models): `docs/model_training_results.md`
 - Python reference decision engine: `src/predictempo/decision_engine.py`
 - 3-color backtest & threshold sweeps: `src/predictempo/backtest.py`
 - TypeScript mobile decision engine: `predictempo-app/services/tempoDecisionEngine.ts`
