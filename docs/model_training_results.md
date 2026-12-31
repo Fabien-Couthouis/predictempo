@@ -16,7 +16,7 @@ Complete training, cross-validation, feature ablation, uncertainty calibration, 
 
 ### 1.1 Dataset, Features & Preprocessing
 
-- **Source dataset**: `data/processed/tempo_v2_winter_dataset.parquet` (Nov 1 – Mar 31).
+- **Source dataset**: `data/processed/tempo_v2_winter_dataset.parquet` (`1,420` daily rows, `143` columns, `2017-11-01` .. `2026-12-29`, `~834 KB`, built `2026-12-30`, Nov 1 – Mar 31, `0` NaNs).
 - **Target**: `peak_residual_load_mw` — daily maximum of hourly `(Consommation_h - Eolien_h - Solaire_h)` in `Europe/Paris` local time.
 - **Eligibility filter**: `is_eligible_red_day = true` (winter Mon–Fri excluding French public holidays, Dec 24, Dec 31):
   - **Training / LOWO CV (`2017-2018` .. `2025-2026`)**: `932` rows across 9 winter seasons.
@@ -90,7 +90,7 @@ $$\text{score} = 0.5 \cdot \text{RMSE}_{\text{overall}} + 0.5 \cdot \text{RMSE}_
 
 ### 2.1 Dataset, Features & Preprocessing
 
-- **Source dataset**: `data/processed/tempo_v2_full_year_dataset.parquet` (`3,407` daily rows, `2017-09-01` .. `2026-12-29`, `0` NaNs).
+- **Source dataset**: `data/processed/tempo_v2_full_year_dataset.parquet` (`3,407` daily rows, `186` columns, `2017-09-01` .. `2026-12-29`, `2.5 MB` / `2,531,055` bytes, built `2026-12-31`, Sep 1 – Aug 31, `0` NaNs).
 - **Target**: `mean_residual_load_6h6h_mw` — 24-hour mean of `(Consommation_h - Eolien_h - Solaire_h)` from `06:00` day `D` to `05:59` day `D+1` (`Europe/Paris` local time, `>= 23` valid hours).
 - **Eligibility filter**: All non-Sunday days (`is_eligible_white_day = true`, Sep 1 – Aug 31, including Saturdays and public holidays):
   - **Training / LOSO CV (`2017-2018` .. `2025-2026`)**: `2,817` rows across 9 Tempo seasons.
